@@ -39,6 +39,7 @@ noscript{position:relative;display:block;margin:2em}
 #speak,#ask{display:grid;place-items:center;min-width:44px;padding:0;text-decoration:none}
 #ask{font:600 20px/1.1 Georgia,serif}
 #tools #notes{font-size:13px;font-weight:500}
+#tools #fullscreen{font-size:12px;min-width:0}
 #tools #live{font-size:13px}
 #tools{flex-wrap:nowrap}
 #tools button{white-space:nowrap}

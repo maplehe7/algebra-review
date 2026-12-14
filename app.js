@@ -131,6 +131,34 @@ function fitWidth(){
   remember();
 }
 fit.onclick=fitWidth;
+const fullscreen=$('fullscreen');
+function fullscreenActive(){
+  return !!(document.fullscreenElement||document.webkitFullscreenElement);
+}
+function updateFullscreen(){
+  const on=fullscreenActive();
+  fullscreen.textContent=on?'Exit full screen':'Full screen';
+  fullscreen.setAttribute('aria-pressed',String(on));
+}
+fullscreen.onclick=async()=>{
+  const on=fullscreenActive();
+  const target=on?document:document.documentElement;
+  const action=on?(document.exitFullscreen||document.webkitExitFullscreen):
+    (target.requestFullscreen||target.webkitRequestFullscreen);
+  if(!action){
+    note('Full screen is unavailable here. Open the worksheet in Safari to try it.');
+    return;
+  }
+  try{
+    await action.call(target);
+    updateFullscreen();
+  }catch{
+    note('This browser blocked full screen. Open the worksheet in Safari to try it.');
+  }
+};
+for(const event of ['fullscreenchange','webkitfullscreenchange']){
+  document.addEventListener(event,updateFullscreen);
+}
 function observed(){
   if(isView||!pages.length)return current;
   if(active)return active.obj;
