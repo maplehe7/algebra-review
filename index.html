@@ -9,9 +9,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com wss://zmaxfhilfmldulravjtw.supabase.co; img-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'none'">
 <title>Algebra II — Practice and Review</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="peerjs.min.js" defer></script>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </head>
 <body>
 <main id="board" aria-label="Algebra II practice and review" tabindex="0">
@@ -21,29 +21,31 @@
   <button id="live" hidden>Stop sharing</button>
   <button id="speak" type="button" title="Dictate a question" aria-label="Dictate a question"><img src="mic.svg" width="21" height="21" alt=""></button>
   <button id="ask" type="button" title="Write a question" aria-label="Write a question">?</button>
-  <button id="notes" hidden>Answers</button>
+  <button id="notes" hidden>Notes</button>
   <button id="mode" type="button" title="Switch to eraser">Erase</button>
 </div>
 <aside id="questions" hidden aria-labelledby="heading">
   <div class="cardHead">
-   <h2 id="heading">Ask a question</h2>
-   <button id="hideCard">Minimize</button>
+   <h2 id="heading">Ask</h2>
+   <button id="hideCard" aria-label="Minimize" title="Minimize">×</button>
   </div>
   <p id="desk" role="status"></p>
-  <div id="pairInfo" hidden><p>Open your private setup link from the chat on this device once. You can then send work with a tap. No public sharing is needed.</p></div>
+  <div id="pairInfo" hidden><p>Open your private pairing card on this device.</p></div>
   <div id="compose" hidden>
-   <textarea id="words" maxlength="2800" rows="2" aria-label="Question" placeholder="Type or use Apple Pencil Scribble"></textarea>
+   <textarea id="words" maxlength="2800" rows="2" aria-label="Question" placeholder="Type a question"></textarea>
    <div id="padbox">
     <svg id="pad" aria-label="Handwrite a question" viewBox="0 0 600 240" xmlns="http://www.w3.org/2000/svg"></svg>
-    <span id="writeHere">Or write your question here</span>
+    <span id="writeHere">Write here</span>
    </div>
-   <div class="padrow"><button id="unwrite" disabled>Undo stroke</button><button id="wipe" disabled>Clear pad</button></div>
-   <p id="willSend"></p>
-   <div class="row"><button id="record">Dictate</button><button id="send" class="action">Send question</button></div>
+   <div class="compose-actions">
+    <button id="unwrite" disabled aria-label="Undo stroke" title="Undo stroke">↶</button>
+    <button id="wipe" disabled aria-label="Clear pad" title="Clear pad">×</button>
+    <button id="record" aria-label="Dictate" title="Dictate"><img src="mic.svg" width="17" height="17" alt=""></button>
+    <button id="send" class="action">Send</button>
+   </div>
   </div>
   <div id="recording" hidden>
    <p id="listen" role="status">Allow microphone access to begin.</p>
-   <p id="voiceHint">Your Mac transcribes the recording. Stop &amp; send asks the question with your worksheet.</p>
    <div class="row"><button id="discard">Cancel</button><button id="finishVoice" class="action" disabled>Stop &amp; send</button></div>
   </div>
   <div id="saved" hidden></div>

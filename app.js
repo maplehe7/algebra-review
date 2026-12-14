@@ -1,4 +1,4 @@
-import {installQuestions} from './questions.js?v=4';
+import {installQuestions} from './questions.js?v=5';
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
 import {isView as legacyViewer,watch as legacyWatch} from './live.js';
 import {broadcast,watch as roomWatch} from './room.js';
@@ -210,7 +210,7 @@ function beginPan(e){
   board.classList.add('drag');
 }
 board.addEventListener('pointerdown',e=>{
-  if(e.target.closest('button')||!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
+  if(e.target.closest('button,.page-reply')||!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
   if(e.pointerType==='pen'){
     if(active?.type==='touch')finish(true);
     pointers.clear();pan=pinch=null;penDown=true;

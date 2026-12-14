@@ -34,7 +34,7 @@ noscript{position:relative;display:block;margin:2em}
 @media(min-width:1101px){#tools{top:12px;flex-direction:column;align-items:end}#mode{order:-1}}
 @media print{#tools,#note,#share,#watch{display:none!important}body,#board{position:static;display:block;overflow:visible}#paper{width:100%!important}.sheet{break-after:page}.sheet+.sheet::before{display:none}.sheet:last-child{break-after:auto}@page{size:letter;margin:0}}
 
-/* Margin questions are interactive, independent of the ink layer. */
+/* Check controls are centered on the printed problem and part labels. */
 #speak,#ask{display:grid;place-items:center;min-width:44px;padding:0;text-decoration:none}
 #ask{font:600 20px/1.1 Georgia,serif}
 #tools #notes{font-size:13px;font-weight:500}
@@ -44,47 +44,132 @@ noscript{position:relative;display:block;margin:2em}
 #tools button:disabled{opacity:.4}
 #tools button:focus:not(:focus-visible){outline:0}
 #speak img{display:block;pointer-events:none}
-.sheet .check{
-  position:absolute;left:0;width:7.05%;min-width:0;min-height:0;
-  transform:translateY(-50%);height:min(40px,6.3vw);padding:0;line-height:1;
-  display:flex;align-items:center;justify-content:center;background:transparent;
-  font-size:clamp(11px,1.45vw,12px);font-weight:450;text-decoration-thickness:1px;text-underline-offset:3px;
-  cursor:pointer;touch-action:manipulation;z-index:1;
+.sheet .check {
+  position:absolute;
+  display:block;
+  transform:translate(-50%,-50%);
+  width:clamp(19px,4.8vw,40px);
+  height:clamp(16px,4.4vw,37px);
+  min-width:0;
+  min-height:0;
+  padding:0;
+  border-radius:50%;
+  background:transparent;
+  text-decoration:none;
+  z-index:1;
 }
-.sheet .check.right{left:auto;right:0}
-.check .short{display:none}
-.sheet .check.done{font-weight:650}
-.sheet .check.waiting .wide{font-size:0}
-.sheet .check.waiting::before{content:"…";font-size:17px}
-.sheet .check.waiting .short{display:none}
+.check span {
+  position:absolute;
+  top:50%;
+  right:92%;
+  transform:translateY(-50%);
+  font:600 clamp(10px,1.8vw,14px)/1 system-ui,sans-serif;
+  opacity:.48;
+  pointer-events:none;
+}
+.check:hover span,.check:focus-visible span,.check[data-state]:not([data-state=""]) span {opacity:1}
+.check[data-state=""] span {font-size:10px}
+.check[data-state="revise"] span,.check[data-state="error"] span {font-weight:850}
+.sheet .tutor-marks {
+  stroke-width:1.6;
+  stroke-dasharray:4 2;
+  z-index:2;
+}
+.tutor-marks text {
+  fill:black;
+  stroke:white;
+  stroke-width:3px;
+  stroke-dasharray:none;
+  paint-order:stroke;
+  stroke-linejoin:round;
+  font:600 14px "Segoe Print","Bradley Hand",system-ui,sans-serif;
+}
+.page-reply {
+  position:absolute;
+  left:max(1%,calc(var(--pin-x) - 17px));
+  bottom:calc(100% - var(--pin-y) + 10px);
+  width:max-content;
+  max-width:min(325px,calc(99% - var(--pin-x) + 17px));
+  display:flex;
+  align-items:center;
+  gap:2px;
+  padding:0 3px 0 8px;
+  border:1px solid #111;
+  background:#fff;
+  z-index:3;
+  cursor:auto;
+}
+.page-reply.from-right {
+  left:auto;
+  right:max(1%,calc(var(--pin-x) - 17px));
+}
+.page-reply::after {
+  content:"";
+  position:absolute;
+  bottom:-4px;
+  left:13px;
+  width:6px;
+  height:6px;
+  border-right:1px solid #111;
+  border-bottom:1px solid #111;
+  rotate:45deg;
+  background:white;
+  pointer-events:none;
+}
+.page-reply.from-right::after {left:auto;right:13px}
+.pin-message {
+  font-size:clamp(12px,2.5vw,15px);
+  line-height:1.25;
+  padding:4px 0;
+  overflow-wrap:anywhere;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.reply-actions {
+  flex:none;
+  display:flex;
+  justify-content:end;
+}
+.reply-actions button {
+  min-width:29px;
+  min-height:35px;
+  font:600 16px/1 system-ui,sans-serif;
+  padding:0 4px;
+  text-decoration:none;
+}
+.reply-actions button:hover {text-decoration:underline}
 #questions{position:fixed;right:max(14px,env(safe-area-inset-right));top:calc(58px + env(safe-area-inset-top));z-index:5;max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:white;width:min(398px,calc(100vw - 24px));padding:15px 18px 16px;border:1px solid #111;color:black;cursor:auto}
-.cardHead,.padrow,.answerNav{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.cardHead,.compose-actions{display:flex;align-items:center;justify-content:space-between;gap:9px}
 #questions h2{font-size:17px;font-weight:620;line-height:1.3;margin:0}
 #questions p{font-size:14px;margin:8px 0 12px}
 #questions button{font-size:14px;min-height:38px}
-#questions #desk{font-size:12px;margin-top:0}
-#questions #hideCard{padding-right:0;font-size:13px}
+#questions #desk{font-size:12px;margin:0 0 7px}
+#questions #desk:empty{display:none}
+#questions #hideCard{min-width:36px;padding:0;font-size:21px;text-decoration:none}
 #questions #words{font:16px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;width:100%;min-height:67px;max-height:145px;color:black;background:white;resize:vertical;border:1px solid #888;padding:9px;border-radius:0;user-select:text;-webkit-user-select:text;outline-offset:1px}
 textarea::placeholder{color:#555}
 #questions .action{background:black;color:white;text-decoration:none;padding:0 15px}
 #questions .action:disabled{opacity:.45}
 #questions .row{padding-right:10px;margin:8px -10px -3px}
-#questions .padrow button{font-size:12px;padding:0;min-height:33px}
+.compose-actions{gap:0;margin-top:4px}
+#questions .compose-actions button{min-width:42px;min-height:40px;padding:0 7px;text-decoration:none}
+#questions .compose-actions #send{margin-left:auto;padding:0 14px}
+#record img{display:block;margin:auto;pointer-events:none}
 #questions button:disabled{cursor:auto;opacity:.5}
-#questions #willSend,#questions #voiceHint{font-size:12px;margin:5px 0 12px}
 #padbox{position:relative;border:1px solid #888;margin-top:7px;line-height:0}
-#pad,.qpreview{width:100%;display:block;height:auto;aspect-ratio:5/2;stroke:black;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#pad{width:100%;display:block;height:auto;aspect-ratio:5/2;stroke:black;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;fill:none}
 #pad{touch-action:none;cursor:crosshair;-webkit-touch-callout:none}
-#writeHere{position:absolute;left:0;right:0;top:50%;text-align:center;color:#555;pointer-events:none;font-size:14px}
+#writeHere{position:absolute;left:0;right:0;top:50%;text-align:center;color:#555;pointer-events:none;font-size:13px}
 #saved,#previous{overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
-#saved .feedback{font-size:16px;line-height:1.5;white-space:pre-wrap;border-top:1px solid #bbb;padding:12px 0 4px;margin:10px 0}
-#saved .prompt{white-space:pre-wrap}
-#saved .answerNav{margin:0 -10px -8px}
+#saved .feedback{font-size:15px;line-height:1.4;margin:3px 0}
+#saved .reply-actions{margin-bottom:-6px}
 #previous button{display:block;text-align:left;line-height:1.35;padding:10px 0;white-space:normal;border-top:1px solid #ddd;width:100%;min-height:44px;text-decoration:none}
 #previous button:hover{text-decoration:underline}
 #questions #askError{padding-top:10px;margin-bottom:0;font-weight:550}
 #questions #listen{font-size:20px;font-weight:500}
 @media(min-width:1101px){#tools{align-items:center;right:9px;gap:0;max-width:94px}#tools #live{font-size:12px;white-space:normal;min-width:65px;max-width:78px}#questions{top:16px;right:99px}}
-@media(max-width:625px){.check .short{display:inline-flex;font-size:12px;border:1px solid #444;width:19px;height:19px;border-radius:50%;align-items:center;justify-content:center}.check .wide{display:none}.sheet .check{height:min(36px,7vw)}#tools button{padding:0 7px;min-width:34px}#tools #notes,#tools #live{font-size:12px}#questions{right:12px;top:calc(48px + env(safe-area-inset-top));padding:11px 15px 12px}}
+@media(max-width:625px){#tools button{padding:0 7px;min-width:34px}#tools #notes,#tools #live{font-size:12px}#questions{right:12px;top:calc(48px + env(safe-area-inset-top));padding:8px 12px 10px}}
 @media(max-width:365px){#tools button{padding:0 5px}#tools #live{max-width:88px;white-space:normal}#tools #speak,#tools #ask{min-width:34px}}
-@media print{.check,#questions{display:none!important}}
+@media print{.check,#questions,.page-reply,.tutor-marks{display:none!important}}

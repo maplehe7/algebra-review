@@ -1,6 +1,7 @@
 import {privateChannel,isKey,deviceKey,pack} from './private.js';
-import {layout} from './positions.js';
-import {line,clamp} from './ink.js';
+import {layout} from './positions.js?v=5';
+import {line,clamp,PW,PH} from './ink.js';
+import {validateFeedback} from './feedback.js?v=5';
 import {token} from './relay.js';
 
 const $=id=>document.getElementById(id);
@@ -14,7 +15,38 @@ function el(name,text,cls){
 function btn(text,click){
   const n=el('button',text);n.onclick=click;return n;
 }
+function icon(text,label,click){
+  const n=btn(text,click);n.setAttribute('aria-label',label);n.title=label;return n;
+}
 function vector(tag){return document.createElementNS('http://www.w3.org/2000/svg',tag)}
+function shape(tag,attributes){
+  const n=vector(tag);
+  for(const [key,value] of Object.entries(attributes))n.setAttribute(key,value);
+  return n;
+}
+function annotation(mark){
+  const [kind,x,y,a,b]=mark;
+  if(kind==='ellipse')return shape('ellipse',{cx:x,cy:y,rx:a,ry:b});
+  if(kind==='text'){
+    const n=shape('text',{x,y});n.textContent=a;return n;
+  }
+  let d='M'+x+' '+y+'L'+a+' '+b;
+  if(kind==='arrow'){
+    const angle=Math.atan2(b-y,a-x);
+    for(const side of [-1,1]){
+      d+='M'+a+' '+b+'L'+(a-8*Math.cos(angle+side*.58))+' '+(b-8*Math.sin(angle+side*.58));
+    }
+  }
+  return shape('path',{d});
+}
+function targetKey(page,number,part){return page+':'+number+(part||'')}
+function itemKey(item){return targetKey(item.page,item.number,item.part)}
+function workVersion(strokes){
+  const data=JSON.stringify(strokes);
+  let hash=2166136261;
+  for(let i=0;i<data.length;i++)hash=Math.imul(hash^data.charCodeAt(i),16777619);
+  return hash>>>0;
+}
 function renderPaths(svg,strokes){
   svg.replaceChildren(...strokes.map(s=>{
     const p=vector('path');p.setAttribute('d',line(s));return p;
@@ -56,16 +88,19 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
   const pad=initializePad(),buttons=new Map(),pending=new Map();
   const lastItems=get('history',[]);let items=Array.isArray(lastItems)?lastItems:[];
   let focus,selected,screen,link,bootstrap,paired=false,alive=false,lastReply=0,pairTimer,watchdog;
+  let composeTarget={},pin=null,marks=null;
   let recorder=null,stream=null,recordTimer,session=0,voiceMode=false,tick=0;
   const container=$('questions');
   const shown=()=>!container.hidden;
   function status(){
-    $('desk').textContent=paired?(alive?'Private · Mac connected':'Waiting for your Mac…'):bootstrap?'Connecting this device…':'Private questions';
+    $('desk').hidden=paired&&alive;
+    $('desk').textContent=paired?'Waiting for Mac…':bootstrap?'Connecting…':'';
   }
   function error(msg=''){
     $('askError').textContent=msg;$('askError').hidden=!msg;
   }
   function show(id,title){
+    clearPageReply();
     screen=id;container.hidden=false;
     $('heading').textContent=title;
     for(const section of ['pairInfo','compose','recording','saved','previous'])$(section).hidden=section!==id;
@@ -77,11 +112,11 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
       if(!put('history',items.slice(0,25)))note('This browser can’t keep a copy of your latest answer.');
     }
     $('notes').hidden=!items.length;
-    $('notes').textContent=items.length+' '+(items.length===1?'note':'notes');
-    for(const [n,b] of buttons){
-      const item=items.find(t=>t.number===n&&t.kind==='check');
-      b.classList.toggle('waiting',!!item&&!item.answer&&!item.error);
-      b.classList.toggle('done',!!item?.answer);
+    for(const [key,{button}] of buttons){
+      const item=items.find(t=>itemKey(t)===key);
+      const state=item?.error?'error':item?.answer?(item.status||'note'):item?'waiting':'';
+      button.dataset.state=state;
+      button.firstElementChild.textContent=({correct:'✓',revise:'!',empty:'·',unclear:'?',note:'•',waiting:'…',error:'!'})[state]||'○';
     }
   }
   function connected(m){
@@ -93,37 +128,35 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     const p=pending.get(m.id),i=items.find(q=>q.id===m.id);
     if(m.type==='accepted'){
       if(p)p.accepted=true;
-      if(selected===m.id&&shown()&&screen==='saved'){
-        const line=$('saved').querySelector('.feedback');
-        if(line)line.textContent='Sent to your Mac. Waiting for a reply…';
-      }
       return;
     }
     if(m.type==='miss'){
       if(p?.packet){p.accepted=false;p.last=0;dispatch(m.id)}
-      else if(i&&!i.answer){i.error='The last request did not finish. Send it again.';pending.delete(m.id);saveItems();if(selected===i.id&&shown())showItem(i)}
+      else if(i&&!i.answer){
+        i.error='Try again.';pending.delete(m.id);saveItems();
+        if(selected===i.id&&(pin||shown()))showItem(i);
+      }
       return;
     }
     if(m.type!=='result')return;
     pending.delete(m.id);
     if(p?.voice){
-      voiceMode=false;$('hideCard').textContent='Minimize';
+      voiceMode=false;labelClose('Minimize');
       $('discard').onclick=()=>endVoice(false);
       if(!m.answer||m.error){
         show('compose',titleFor(focus));error(m.error||'Dictation failed. Try the keyboard microphone.');return;
       }
       $('words').value=[$('words').value,m.answer].filter(Boolean).join(' ');
-      if(p.send)submit('ask',p.obj,p.number);
-      else{show('compose',titleFor(focus));$('words').focus()}
+      if(p.send)submit('ask',p.obj,p.target);
+      else{show('compose',titleFor(focus,composeTarget));$('words').focus()}
       return;
     }
     if(!i||i.answer)return;
-    if(m.error)i.error=clean(m.error);
-    else if(m.answer)i.answer=clean(m.answer);
+    if(m.error)i.error='Try again.';
+    else if(m.answer){i.answer=clean(m.answer);Object.assign(i,validateFeedback(m))}
     saveItems();
-    if(selected===m.id&&screen==='saved'&&shown())showItem(i);
+    if(selected===m.id&&(pin||screen==='saved'&&shown()))showItem(i);
     else if(screen==='previous'&&shown())historyView();
-    else note(m.error?'Open your notes to retry.':'Answer ready in your notes.');
   }
   function sayHello(){if(link?.ready())link.send({type:'hello'}).catch(()=>{})}
   async function dispatch(id){
@@ -181,99 +214,152 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
       setTimeout(()=>temp.close(),8000);
     }
   }
-  function titleFor(obj,n=null){
-    return n?'Problem '+n:obj.doc==='review'?'Review page '+obj.num:'Practice page '+obj.num;
+  function titleFor(obj,{number,part}={}){
+    return number?'#'+number+(part||''):obj.doc==='review'?'Review '+obj.num:'Practice '+obj.num;
   }
   function mustPair(){
     if(paired)return false;
     show('pairInfo',bootstrap?'Pairing this device':'Pair your device first');return true;
   }
+  function clearPageReply(){
+    pin?.remove();marks?.remove();pin=marks=null;
+  }
+  function showMarks(obj,item){
+    const {marks:instructions}=validateFeedback(item);
+    if(!instructions.length)return;
+    marks=shape('svg',{viewBox:'0 0 '+PW+' '+PH,class:'tutor-marks','aria-hidden':'true'});
+    marks.append(...instructions.map(annotation));
+    obj.el.append(marks);
+  }
+  function replyText(item){
+    if(item.error)return 'Try again.';
+    if(!item.answer)return alive?'Checking…':'Waiting for Mac…';
+    return item.status ? item.answer : item.answer.split(/(?<=[.!?])\s+/)[0];
+  }
+  function replyActions(item){
+    const row=el('div',null,'reply-actions');
+    if(item.error||item.kind==='check'&&item.answer){
+      row.append(icon('↻',item.error?'Retry':'Check again',()=>submit(item.kind,focus,item,item)));
+    }
+    if(item.answer)row.append(icon('?','Follow up',()=>compose(focus,item,item)));
+    return row;
+  }
+  function showPin(item,target){
+    clearPageReply();
+    container.hidden=true;
+    pin=el('div',null,'page-reply');
+    const fromRight=target.x>PW/2;
+    pin.classList.toggle('from-right',fromRight);
+    pin.style.setProperty('--pin-x',(fromRight?PW-target.x:target.x)/PW*100+'%');
+    pin.style.setProperty('--pin-y',target.y/PH*100+'%');
+    const message=el('span',replyText(item),'pin-message');message.setAttribute('role','status');
+    const actions=replyActions(item);
+    actions.append(icon('×','Minimize feedback',clearPageReply));
+    pin.append(message,actions);
+    focus.el.append(pin);
+    showMarks(focus,item);
+  }
   function showItem(item){
     selected=item.id;focus=pages.find(p=>p.id===item.page)||observed();
+    const target=buttons.get(itemKey(item));
+    if(target){showPin(item,target);return}
     show('saved',item.title);
+    showMarks(focus,item);
     const area=$('saved');area.replaceChildren();
-    if(item.text)area.append(el('p',item.text,'prompt'));
-    if(item.drawing?.length){
-      const ink=vector('svg');ink.setAttribute('viewBox','0 0 600 240');ink.setAttribute('class','qpreview');
-      renderPaths(ink,item.drawing);area.append(ink);
-    }
-    area.append(el('div',item.answer||item.error||(alive?'Checking your work…':'Saved here. Waiting for your Mac to connect.'),'feedback'));
-    const row=el('div',null,'answerNav');
-    row.append(btn('All notes',historyView));
-    if(item.error)row.append(btn('Retry',()=>{submit(item.kind,focus,item.number,item)}));
-    else row.append(btn('Ask about this',()=>compose(focus,item.number)));
-    area.append(row);
+    area.append(el('div',replyText(item),'feedback'),replyActions(item));
   }
   function historyView(){
-    selected=null;show('previous','Questions and answers');
+    selected=null;show('previous','Notes');
     const list=$('previous');list.replaceChildren();
     for(const q of items){
-      const summary=(q.text||q.answer||q.error||'Waiting for an answer…').slice(0,70);
-      const label=q.title+(q.answer?'':q.error?' · Retry':' · Pending');
-      list.append(btn(label+' — '+summary,()=>{
+      list.append(btn(q.title+' · '+replyText(q).slice(0,64),()=>{
         const obj=pages.find(p=>p.id===q.page);
         if(obj&&observed().id!==obj.id)jump(obj.doc,obj.num);
         showItem(q);
+        buttons.get(itemKey(q))?.button.scrollIntoView({block:'center',inline:'nearest'});
       }));
     }
   }
-  function compose(obj,number=null){
+  function compose(obj,target={},previous=null){
     if(mustPair())return;
     finish();choose(obj);focus=obj;selected=null;
-    const name=titleFor(obj,number);
-    show('compose','Ask · '+name);$('send').dataset.num=number||'';
-    $('willSend').textContent='Sends this page and all pages with handwriting to your chat. Replies stay in your notes.';
+    composeTarget={
+      number:target.number,
+      part:target.part,
+      previousFeedback:previous?.answer?.slice(0,400)??target.previousFeedback,
+      previousMarks:previous ? validateFeedback(previous).marks : target.previousMarks,
+    };
+    show('compose',previous?'Follow up · '+titleFor(obj,target):'Ask');
   }
-  function submit(kind,obj,number=null,retry=null){
+  function submit(kind,obj,target={},retry=null){
     if(mustPair()||!obj)return;
     if(recorder||stream){error('Finish dictating first.');return}
     finish();choose(obj);
-    const drawing=kind==='check'?[]:retry?.drawing||pad.get();
-    const text=kind==='check'?'':retry?.text||clean($('words').value);
-    if(kind==='ask'&&!drawing.length&&!text){error('Write or dictate a question first.');return}
-    const matching=items.find(t=>t.number===number&&t.kind==='check'&&!t.answer&&!t.error);
+    const drawing=kind==='check'?[]:retry?retry.drawing:pad.get();
+    const text=kind==='check'?'':retry?retry.text:clean($('words').value);
+    if(kind==='ask'&&!drawing.length&&!text){error('Add a question first.');return}
+    const {number=null,part=null,previousFeedback=null,previousMarks=[]}=target;
+    const key=targetKey(obj.id,number,part);
+    const matching=items.find(t=>itemKey(t)===key&&t.kind==='check'&&!t.answer&&!t.error);
     if(kind==='check'&&matching){showItem(matching);return}
     const id=token(),work={};
     for(const p of pages)if(p.journal.strokes.length)work[p.id]=p.journal.strokes;
-    const item={id,kind,title:titleFor(obj,number)+(kind==='check'?' · Check':''),number,page:obj.id,drawing,text};
-    const packet={type:'request',kind,id,focus:obj.id,number,text,drawing,work};
+    const item={id,kind,title:titleFor(obj,target),number,part,page:obj.id,drawing,text,previousFeedback,previousMarks,
+      workVersion:workVersion(obj.journal.strokes)};
+    const packet={type:'request',kind,id,focus:obj.id,number,part,text,drawing,work,previousFeedback,previousMarks};
     pending.set(id,{packet,last:0});
     if(retry)items=items.filter(old=>old.id!==retry.id);
     items.unshift(item);saveItems();
     if(kind==='ask'){pad.clear();$('words').value=''}
     showItem(item);dispatch(id);
   }
+  function placeCheck(obj,number,part,x,y){
+    const key=targetKey(obj.id,number,part), label='Check problem '+number+(part?' part '+part:'');
+    const button=icon('',label,()=>{
+      if(voiceMode)return;
+      const item=items.find(t=>itemKey(t)===key);
+      if(item&&(item.workVersion==null||item.workVersion===workVersion(obj.journal.strokes))){
+        showItem(item);return;
+      }
+      submit('check',obj,{number,part});
+    });
+    button.className='check';
+    button.style.left=x/PW*100+'%';
+    button.style.top=y/PH*100+'%';
+    const symbol=el('span','○');symbol.setAttribute('aria-hidden','true');
+    button.append(symbol);
+    buttons.set(key,{button,x,y});
+    obj.el.append(button);
+  }
   for(const obj of pages.filter(p=>p.doc==='practice')){
-    for(const [num,y,other] of layout[obj.num-1]){
-      const b=el('button',null,'check'+(other?' right':''));
-      b.style.top=((y-4.2)/792*100)+'%';
-      b.setAttribute('aria-label','Check problem '+num);
-      b.title='Check problem '+num;
-      b.append(el('span','Check','wide'),el('span','✓','short'));
-      b.onclick=()=>{if(!voiceMode)submit('check',obj,num)};
-      buttons.set(num,b);obj.el.append(b);
+    for(const [number,x,y,parts] of layout[obj.num-1]){
+      placeCheck(obj,number,null,x,y);
+      for(const [part,partX,partY] of parts)placeCheck(obj,number,part,partX,partY);
     }
   }
   saveItems();
   $('ask').onclick=()=>{if(!voiceMode)compose(observed())};
   $('notes').onclick=()=>{if(!voiceMode)historyView()};
-  $('send').onclick=()=>submit('ask',focus,Number($('send').dataset.num)||null);
+  $('send').onclick=()=>submit('ask',focus,composeTarget);
   $('hideCard').onclick=()=>{
     if(voiceMode){$('discard').click();return}
-    container.hidden=true;
+    container.hidden=true;clearPageReply();
   };
 
-
+  function labelClose(label){
+    $('hideCard').setAttribute('aria-label',label);
+    $('hideCard').title=label;
+  }
   function closeMic(){
     clearInterval(recordTimer);
     stream?.getTracks().forEach(t=>t.stop());stream=null;recorder=null;voiceMode=false;
-    $('hideCard').textContent='Minimize';
+    labelClose('Minimize');
   }
   function endVoice(send){
     clearInterval(recordTimer);
     if(!send){
       session++;if(recorder?.state==='recording')recorder.stop();
-      closeMic();compose(focus);return;
+      closeMic();compose(focus,composeTarget);return;
     }
     if(recorder?.state==='recording'){
       $('finishVoice').disabled=true;
@@ -288,11 +374,10 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
       $('words').focus();error('Use the microphone on your keyboard to dictate in this browser.');return;
     }
     const turn=++session;voiceMode=true;
-    show('recording','Dictate · '+titleFor(focus));
-    $('hideCard').textContent='Cancel';
+    show('recording','Dictate');
+    labelClose('Cancel');
     $('finishVoice').disabled=true;$('finishVoice').textContent=auto?'Stop & send':'Transcribe';
-    $('voiceHint').textContent=auto?'Stop & send asks your question with this page and every marked page. Your Mac transcribes the audio.':'Your Mac transcribes the audio. You can edit the words before sending.';
-    $('listen').textContent='Allow microphone access to begin.';
+    $('listen').textContent='Waiting for microphone…';
     try{
       const source=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
       if(turn!==session){source.getTracks().forEach(t=>t.stop());return}
@@ -308,13 +393,13 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
           const blob=new Blob(segments,{type});
           if(!blob.size||blob.size>2400000)throw Error('Recording too long or empty. Try a shorter question.');
           const id=token(),audio=pack(new Uint8Array(await blob.arrayBuffer()));
-          pending.set(id,{packet:{type:'request',kind:'voice',id,audio},voice:true,send:auto,number:Number($('send').dataset.num)||null,obj:focus,last:0});
+          pending.set(id,{packet:{type:'request',kind:'voice',id,audio},voice:true,send:auto,target:composeTarget,obj:focus,last:0});
           $('listen').textContent='Transcribing on your Mac…';
-          $('discard').onclick=()=>{pending.delete(id);voiceMode=false;compose(focus);$('discard').onclick=()=>endVoice(false)};
+          $('discard').onclick=()=>{pending.delete(id);voiceMode=false;compose(focus,composeTarget);$('discard').onclick=()=>endVoice(false)};
           await dispatch(id);
-        }catch(e){voiceMode=false;compose(focus);error(e.message)}
+        }catch(e){voiceMode=false;compose(focus,composeTarget);error(e.message)}
       };
-      recorder.onerror=()=>{session++;closeMic();compose(focus);error('Recording failed. Try the keyboard microphone.')};
+      recorder.onerror=()=>{session++;closeMic();compose(focus,composeTarget);error('Recording failed. Try keyboard dictation.')};
       recorder.start();
       $('discard').onclick=()=>endVoice(false);
       const started=Date.now();$('finishVoice').disabled=false;
@@ -326,7 +411,7 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
       elapsed();recordTimer=setInterval(elapsed,350);
     }catch{
       if(turn!==session)return;
-      closeMic();compose(focus);$('words').focus();
+      closeMic();compose(focus,composeTarget);$('words').focus();
       error('Microphone unavailable. Allow microphone access or use keyboard dictation.');
     }
   }
@@ -338,7 +423,11 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     if(document.hidden&&recorder?.state==='recording')endVoice(false);
     if(!document.hidden)sayHello();
   });
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&shown())$('hideCard').click()});
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape')return;
+    if(shown())$('hideCard').click();
+    else clearPageReply();
+  });
   function onLink(){
     const code=/^#pair=([0-9a-f]{64})$/.exec(location.hash)?.[1];
     if(!code)return false;
