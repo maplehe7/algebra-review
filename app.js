@@ -1,5 +1,9 @@
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
-import {broadcast,isView,watch} from './live.js';
+import {isView as legacyViewer,watch as legacyWatch} from './live.js';
+import {broadcast,watch as roomWatch} from './room.js';
+const query=new URLSearchParams(location.search);
+const isView=legacyViewer||location.hash==='#watch'||query.has('watch');
+const watch=legacyViewer?legacyWatch:roomWatch;
 
 const $=id=>document.getElementById(id);
 const board=$('board'),paper=$('paper'),mode=$('mode');
@@ -102,7 +106,7 @@ function openAtHash(){
   if(isView)return;
   const target=/^#(review|practice)(?:-(\d{1,2}))?$/.exec(location.hash);
   if(target)jump(target[1],Number(target[2])||1);
-  if(location.hash==='#share')shareDialog();
+  if(location.hash==='#share'||query.has('share')){query.delete('share');history.replaceState(null,'',location.pathname);shareDialog()}
   if(target||location.hash==='#share')history.replaceState(null,'',location.pathname+location.search);
 }
 board.addEventListener('scroll',deferPosition,{passive:true});
@@ -270,7 +274,7 @@ async function download(){
   }catch{note('Couldn’t create the PDF. Check your connection and try again.')}
 }
 window.addEventListener('keydown',e=>{
-  if(!ready||e.target.tagName==='INPUT'||$('share').open)return;
+  if(!ready||e.target.closest('input,textarea,dialog,[contenteditable]')||$('share').open)return;
   if(e.metaKey||e.ctrlKey){
     if(e.key.toLowerCase()==='z'&&!isView){e.preventDefault();change(e.shiftKey)}
     if(e.key.toLowerCase()==='s'&&!isView){e.preventDefault();download()}
@@ -340,46 +344,29 @@ function viewerState(title,clear){
   }
 }
 function shareDialog(){
-  if(isView||$('share').open)return;
+  if(isView||host||$('share').open)return;
   finish();choose(observed());$('share').showModal();
 }
 function stopShare(){
-  host?.close();host=null;
-  $('live').hidden=$('started').hidden=$('copy').hidden=true;
-  $('start').hidden=false;$('copy').textContent='Copy link';$('url').value='';$('cancel').textContent='Cancel';
+  host?.close();host=null;$('live').hidden=true;
   $('share').close();
 }
-function audience({viewers,ready:online,started}){
-  const n=viewers?viewers+(viewers===1?' viewer':' viewers'):'';
-  $('live').textContent=(n?n+' · ':'')+'Stop sharing';
-  $('status').textContent=n?n+' connected':online?'Waiting for a viewer':started?'Reconnecting…':'Connecting…';
+function audience({viewers,ready:online}){
+  $('live').textContent=online?(viewers?viewers+' watching':'Public live')+' · Stop':'Connecting… · Stop';
 }
 $('start').onclick=()=>{
   if(host||isView||!current)return;
-  $('start').hidden=true;
-  $('live').hidden=$('started').hidden=$('copy').hidden=false;
-  $('cancel').textContent='Stop sharing';
-  audience({viewers:0,ready:false,started:false});
-  host=broadcast(snapshot,audience);$('url').value=host.url;
+  $('share').close();$('live').hidden=false;
+  audience({viewers:0,ready:false});
+  host=broadcast(snapshot,audience,()=>{
+    stopShare();note('Another device is live. Stop sharing there first.',5500);
+  });
 };
-$('url').onclick=e=>e.target.select();
-$('copy').onclick=async()=>{
-  if(!host)return;
-  if($('copy').textContent==='Done'){$('share').close();$('copy').textContent='Copy link';return}
-  try{
-    await navigator.clipboard.writeText(host.url);$('share').close();
-    note('Link copied. Keep this tab open.');
-  }catch{
-    $('url').focus();$('url').select();
-    $('status').textContent='Copy the selected link, then tap Done.';
-    $('copy').textContent='Done';
-  }
-};
-$('live').onclick=stopShare;
-$('cancel').onclick=stopShare;
-$('share').addEventListener('cancel',()=>{didHold=false});
+$('live').onclick=()=>{stopShare();note('Public sharing stopped.')};
+$('cancel').onclick=()=>$('share').close();
+$('share').addEventListener('close',()=>{didHold=false});
 window.addEventListener('hashchange',()=>{
-  if(isView||location.hash.startsWith('#view=')){location.reload();return}
+  if(isView||location.hash==='#watch'||location.hash.startsWith('#view=')){location.reload();return}
   if(ready)openAtHash();
 });
 window.addEventListener('pagehide',()=>{finish();remember();host?.close();viewer?.close()});

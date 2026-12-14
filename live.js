@@ -9,68 +9,6 @@ function localPipe(name){
 function connect(id){
   return new window.Peer(id,{secure:true,host:'0.peerjs.com',port:443,path:'/',debug:0});
 }
-export function broadcast(snapshot,report){
-  const room=token(),secret=token();
-  const url=new URL(location.pathname,location.origin);
-  url.hash='view='+room+'.'+secret;
-  const bus=localPipe(secret),locals=new Map(),subscribers=new Set();
-  let peer,started=false,stopped=false,timer,delay,remote=false;
-  const count=()=>report({viewers:subscribers.size+locals.size,ready:remote,started});
-  function send(message){
-    if(stopped)return;
-    if(locals.size)bus?.postMessage(message);
-    for(const c of subscribers)if(c.open)c.send(message);
-  }
-  if(bus)bus.onmessage=({data})=>{
-    if(!data||stopped||!data.who)return;
-    if(data.type==='leave'){locals.delete(data.who);count();return}
-    if(data.type!=='here')return;
-    const fresh=!locals.has(data.who);
-    locals.set(data.who,Date.now());
-    if(fresh||data.sync){bus.postMessage(snapshot());count()}
-  };
-  function retry(){
-    remote=false;
-    if(stopped)return;
-    count();clearTimeout(delay);delay=setTimeout(boot,5000);
-  }
-  function boot(){
-    if(stopped)return;
-    if(peer&&!peer.destroyed)peer.destroy();
-    if(!window.Peer){retry();return}
-    const self=peer=connect(roomName(room));
-    self.on('open',()=>{if(self!==peer||stopped)return;started=remote=true;clearTimeout(delay);count()});
-    self.on('connection',c=>{
-      if(stopped||self!==peer||subscribers.size>=8){c.close();return}
-      let auth=setTimeout(()=>c.close(),9000);
-      c.on('data',data=>{
-        if(stopped||!c.open)return;
-        if(!subscribers.has(c)){
-          // Only a holder of the fragment knows the second, independent token.
-          if(data?.type!=='watch'||data.secret!==secret){c.close();return}
-          clearTimeout(auth);subscribers.add(c);count();c.send(snapshot());
-        }else if(data?.type==='resync')c.send(snapshot());
-      });
-      function drop(){clearTimeout(auth);subscribers.delete(c);if(!stopped)count()}
-      c.on('close',drop);c.on('error',drop);
-    });
-    self.on('disconnected',()=>{if(self===peer)retry()});
-    self.on('error',err=>{if(self===peer&&!stopped&&err.type!=='peer-unavailable')retry()});
-  }
-  boot();
-  timer=setInterval(()=>{
-    for(const [k,t] of locals)if(Date.now()-t>14000)locals.delete(k);
-    send({type:'pulse'});count();
-  },3000);
-  return {url:String(url),send,active:()=>!!(locals.size+subscribers.size),
-    close(){
-      if(stopped)return;
-      send({type:'end'});stopped=true;clearTimeout(delay);clearInterval(timer);
-      bus?.close();const previous=peer;
-      setTimeout(()=>previous?.destroy(),150);
-    }};
-}
-
 export function watch(consume,state){
   const parts=/^#view=([a-f0-9]{40})\.([a-f0-9]{40})$/.exec(location.hash);
   if(!parts){state('Invalid viewer link',true);return {close(){}}}

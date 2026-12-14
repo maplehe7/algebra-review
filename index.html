@@ -6,12 +6,12 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com wss://zmaxfhilfmldulravjtw.supabase.co; img-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'none'">
 <title>Algebra II — Practice and Review</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <script src="peerjs.min.js" defer></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=3"></script>
 </head>
 <body>
 <main id="board" aria-label="Algebra II practice and review" tabindex="0">
@@ -23,17 +23,12 @@
 </div>
 <div id="watch" role="status" hidden>Connecting…</div>
 <dialog id="share" aria-labelledby="title">
-  <h1 id="title">Share this worksheet live</h1>
-  <p>Anyone with the link can see your current page and handwriting. They can’t edit it or see the rest of your screen.</p>
-  <p>PeerJS connects the browsers. Keep this tab open and paste the link in your chat to ask for a check.</p>
-  <div id="started" hidden>
-   <p id="status" role="status">Connecting…</p>
-   <input id="url" aria-label="Viewer link" readonly spellcheck="false">
-  </div>
+  <h1 id="title">Go live on the public viewer?</h1>
+  <p>Anyone who opens the viewer can see handwriting on the page you’re working on. Leave your name and other personal details off the sheet.</p>
+  <p>Keep this tab open on your writing device. Tap Stop to end the broadcast. No link to send.</p>
   <div class="row">
-   <button id="cancel">Cancel</button>
-   <button id="start">Start live view</button>
-   <button id="copy" hidden>Copy link</button>
+    <button id="cancel">Cancel</button>
+    <button id="start">Go live</button>
   </div>
 </dialog>
 <p id="note" role="status" hidden></p>
