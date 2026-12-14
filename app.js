@@ -1,3 +1,4 @@
+import {installQuestions} from './questions.js?v=4';
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
 import {isView as legacyViewer,watch as legacyWatch} from './live.js';
 import {broadcast,watch as roomWatch} from './room.js';
@@ -209,7 +210,7 @@ function beginPan(e){
   board.classList.add('drag');
 }
 board.addEventListener('pointerdown',e=>{
-  if(!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
+  if(e.target.closest('button')||!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
   if(e.pointerType==='pen'){
     if(active?.type==='touch')finish(true);
     pointers.clear();pan=pinch=null;penDown=true;
@@ -274,7 +275,7 @@ async function download(){
   }catch{note('Couldn’t create the PDF. Check your connection and try again.')}
 }
 window.addEventListener('keydown',e=>{
-  if(!ready||e.target.closest('input,textarea,dialog,[contenteditable]')||$('share').open)return;
+  if(!ready||e.target.closest('input,textarea,dialog,[contenteditable],#questions')||$('share').open)return;
   if(e.metaKey||e.ctrlKey){
     if(e.key.toLowerCase()==='z'&&!isView){e.preventDefault();change(e.shiftKey)}
     if(e.key.toLowerCase()==='s'&&!isView){e.preventDefault();download()}
@@ -387,7 +388,10 @@ async function init(){
     for(let i=1;i<=count;i++)makePage(doc,i,books.get(key(doc,i))||new Journal());
   }
   geometry();restore(pos.x??.5,pos.y??0);
-  ready=true;current=observed();openAtHash();
+  ready=true;current=observed();
+  const help=installQuestions({pages,observed,finish,note,choose,jump});
+  window.addEventListener('pagehide',help.close);
+  openAtHash();
   current.img.loading='eager';
 }
 init();
