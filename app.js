@@ -8,16 +8,18 @@ const watch=legacyViewer?legacyWatch:roomWatch;
 
 const $=id=>document.getElementById(id);
 const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit'),finger=$('finger');
+const sideways=$('sideways'),panLeft=$('panLeft'),panRight=$('panRight');
 const SVG='http://www.w3.org/2000/svg',counts={practice:15,review:5};
 const prefix='algebra-review:2:',db=storage();
 const docs=new Map(),pages=[],pointers=new Map();
 const details=fetch('pages.json').then(r=>r.json()).catch(()=>null);
 const validPage=(d,n)=>(d==='practice'||d==='review')&&Number.isInteger(n)&&n>0&&n<=counts[d];
 const key=(d,n)=>d+'-'+n;
-let scale=1,space=false,erase=false,penSeen=false,penDown=false,active=null,pan=null,pinch=null;
+let scale=1,space=false,erase=false,penSeen=false,active=null,pan=null,pinch=null;
 let fingerDraw=false;
 let current=null,remote=null,host=null,viewer=null,seq=0,remoteSeq=-1,ready=false,writingOK=true;
 let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false,suppressTouchClickUntil=0;
+let viewportInsets=null;
 let undo=[],redo=[];
 history.scrollRestoration='manual';
 function get(key){try{return localStorage.getItem(prefix+key)}catch{return null}}
@@ -57,6 +59,18 @@ function render(obj){
 function hasHorizontalRoom(){
   return board.scrollWidth>board.clientWidth+2;
 }
+function updateSideways(){
+  const room=board.scrollWidth-board.clientWidth;
+  sideways.hidden=isView||room<=2;
+  panLeft.disabled=board.scrollLeft<=1;
+  panRight.disabled=board.scrollLeft>=room-1;
+}
+function panSideways(direction){
+  board.scrollLeft=clamp(board.scrollLeft+direction*board.clientWidth*.7,0,board.scrollWidth-board.clientWidth);
+  updateSideways();
+}
+panLeft.onclick=()=>panSideways(-1);
+panRight.onclick=()=>panSideways(1);
 function updateFingerMode(){
   finger.hidden=isView||!hasHorizontalRoom()||!matchMedia('(any-pointer: coarse)').matches;
   finger.textContent=fingerDraw?'Draw':'Pan';
@@ -75,6 +89,7 @@ function geometry(){
   paper.style.setProperty('--width',(base*scale)+'px');
   fit.hidden=isView||Math.abs(scale-1)<.01;
   updateFingerMode();
+  updateSideways();
 }
 function position(){
   const r=paper.getBoundingClientRect();
@@ -85,10 +100,30 @@ function restore(x,y){
   const r=paper.getBoundingClientRect();
   board.scrollTop=y*r.height/pages.length;board.scrollLeft=x*r.width-board.clientWidth/2;
 }
+function fitBrowserViewport(){
+  const view=window.visualViewport;
+  const insets=view?.scale>1.01?{
+    top:view.offsetTop,
+    right:window.innerWidth-view.offsetLeft-view.width,
+    bottom:window.innerHeight-view.offsetTop-view.height,
+    left:view.offsetLeft,
+  }:{top:0,right:0,bottom:0,left:0};
+  if(viewportInsets&&Object.keys(insets).every(side=>insets[side]===viewportInsets[side]))return;
+  const previous=ready&&pages.length&&!isView?position():null;
+  viewportInsets=insets;
+  for(const [side,value] of Object.entries(insets)){
+    document.documentElement.style.setProperty('--view-'+side,Math.max(0,value)+'px');
+  }
+  if(!ready)return;
+  geometry();
+  if(previous)restore(previous.x,previous.y);
+}
+window.visualViewport?.addEventListener('resize',fitBrowserViewport,{passive:true});
+window.visualViewport?.addEventListener('scroll',fitBrowserViewport,{passive:true});
 function remember(){
   if(!ready||isView)return;
-  const {x,y}=position();
-  put('position',JSON.stringify({x,y,scale}));
+  const {y}=position();
+  put('position',JSON.stringify({y}));
 }
 function anchor(x,y){
   const r=paper.getBoundingClientRect();return [(x-r.left)/r.width,(y-r.top)/r.height];
@@ -98,6 +133,7 @@ function zoom(to,x=board.clientWidth/2,y=board.getBoundingClientRect().top+board
   scale=clamp(to,.6,5);geometry();
   const r=paper.getBoundingClientRect();
   board.scrollBy(r.left+r.width*a[0]-x,r.top+r.height*a[1]-y);
+  updateSideways();
   deferPosition();
 }
 function fitWidth(){
@@ -137,7 +173,10 @@ function openAtHash(){
   if(location.hash==='#share'||query.has('share')){query.delete('share');history.replaceState(null,'',location.pathname);shareDialog()}
   if(target||location.hash==='#share')history.replaceState(null,'',location.pathname+location.search);
 }
-board.addEventListener('scroll',deferPosition,{passive:true});
+board.addEventListener('scroll',()=>{
+  updateSideways();
+  deferPosition();
+},{passive:true});
 window.addEventListener('resize',()=>{
   if(!ready||!pages.length)return;
   const {x,y}=position();geometry();restore(x,y);deferPosition();
@@ -246,13 +285,14 @@ function fingerPans(){
   return isView||(hasHorizontalRoom()?!fingerDraw:penSeen);
 }
 board.addEventListener('pointerdown',e=>{
-  if(!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
+  if(!ready||e.pointerType!=='touch'&&![0,1,5].includes(e.button))return;
+  if(e.pointerType==='touch'&&active?.type==='pen')return;
   if(!pointers.size)suppressTouchClickUntil=0;
   const button=e.target.closest('button');
   if(button&&e.pointerType!=='touch')return;
   if(e.pointerType==='pen'){
     if(active?.type==='touch')finish(true);
-    pointers.clear();pan=pinch=null;penDown=true;
+    pointers.clear();pan=pinch=null;
     if(!penSeen&&!isView){penSeen=true;put('pen','1')}
   }
   if(e.pointerType==='touch'){
@@ -311,7 +351,6 @@ board.addEventListener('pointermove',e=>{
 });
 function endPointer(e){
   if(e.type==='lostpointercapture'&&e.target!==board)return;
-  if(e.pointerType==='pen')penDown=false;
   const wasTracked=pointers.delete(e.pointerId);
   if(wasTracked&&pinch){
     suppressTouchClickUntil=performance.now()+300;
@@ -381,7 +420,7 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();
     const direction=e.key==='ArrowRight'?1:-1;
     if(hasHorizontalRoom()){
-      board.scrollLeft+=direction*board.clientWidth*.7;
+      panSideways(direction);
       return;
     }
     const obj=pages[observed().index+direction];
@@ -400,7 +439,7 @@ function stopPan(){
   space=false;board.classList.remove('drag');document.body.classList.remove('panning');
 }
 window.addEventListener('keyup',e=>{if(e.key===' ')stopPan()});
-window.addEventListener('blur',()=>{finish();pointers.clear();pan=pinch=null;penDown=false;stopPan();remember()});
+window.addEventListener('blur',()=>{finish();pointers.clear();pan=pinch=null;stopPan();remember()});
 window.addEventListener('beforeprint',()=>{for(const p of pages)p.img.loading='eager'});
 function snapshot(){
   return {type:'page',doc:current.doc,page:current.num,seq,strokes:current.journal.strokes};
@@ -465,6 +504,7 @@ window.addEventListener('pagehide',()=>{finish();remember();host?.close();viewer
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){finish();remember()}});
 async function init(){
+  fitBrowserViewport();
   if(isView){
     document.body.classList.add('viewer');$('tools').hidden=true;$('watch').hidden=false;
     document.title='Live view · Algebra II';
@@ -474,24 +514,21 @@ async function init(){
   let books=new Map(),pos={};
   try{books=await db.getAll()}catch{failure()}
   try{pos=JSON.parse(get('position'))||{}}catch{}
-  const openFitted=query.has('fit');
-  if(openFitted){
-    pos={...pos,scale:1,x:.5};
+  if(query.has('fit')){
     query.delete('fit');
     const url=new URL(location.href);
     url.searchParams.delete('fit');
     history.replaceState(null,'',url);
   }
-  if(Number.isFinite(pos.scale))scale=clamp(pos.scale,.6,5);
   for(const [doc,count] of Object.entries(counts)){
     for(let i=1;i<=count;i++)makePage(doc,i,books.get(key(doc,i))||new Journal());
   }
-  geometry();restore(pos.x??.5,pos.y??0);
+  geometry();restore(.5,Number.isFinite(pos.y)?Math.max(0,pos.y):0);
   ready=true;current=observed();
   const help=installQuestions({board,paper,pages,observed,finish,note,choose,jump});
   window.addEventListener('pagehide',help.close);
   openAtHash();
-  if(openFitted)remember();
+  remember();
   current.img.loading='eager';
 }
 init();

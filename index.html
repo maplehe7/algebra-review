@@ -9,9 +9,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com wss://zmaxfhilfmldulravjtw.supabase.co; img-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'none'">
 <title>Algebra II — Practice and Review</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="peerjs.min.js" defer></script>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </head>
 <body>
 <main id="board" aria-label="Algebra II practice and review" tabindex="0">
@@ -25,6 +25,10 @@
   <button id="ask" type="button" title="Write a question" aria-label="Write a question">?</button>
   <button id="notes" hidden>Notes</button>
   <button id="mode" type="button" title="Switch to eraser">Erase</button>
+</div>
+<div id="sideways" role="group" aria-label="Move sideways" hidden>
+  <button id="panLeft" type="button" aria-label="Pan left" title="Pan left">←</button>
+  <button id="panRight" type="button" aria-label="Pan right" title="Pan right">→</button>
 </div>
 <aside id="questions" hidden aria-labelledby="heading">
   <div class="cardHead">

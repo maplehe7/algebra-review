@@ -3,7 +3,7 @@
 [hidden]{display:none!important}
 html,body{touch-action:manipulation}
 body{margin:0;background:#fff;color:#000;font:16px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
-#board{position:fixed;inset:calc(var(--top) + env(safe-area-inset-top)) 0 0;overflow:auto;overscroll-behavior:none;overflow-anchor:none;touch-action:none;outline:none;-webkit-touch-callout:none;scrollbar-width:thin}
+#board{position:fixed;inset:calc(var(--view-top,0px) + var(--top) + env(safe-area-inset-top)) var(--view-right,0px) var(--view-bottom,0px) var(--view-left,0px);overflow:auto;overscroll-behavior:none;overflow-anchor:none;touch-action:none;outline:none;-webkit-touch-callout:none;scrollbar-width:thin}
 #paper{width:var(--width);margin-inline-start:max(0px,calc((100% - var(--width))/2));padding-bottom:env(safe-area-inset-bottom)}
 .sheet{position:relative;display:block;width:100%;aspect-ratio:17 / 22;background:white;overflow:hidden}
 .sheet+.sheet::before{position:absolute;content:"";inset:0 0 auto;height:1px;background:rgba(0,0,0,.13);pointer-events:none}
@@ -14,7 +14,7 @@ body{margin:0;background:#fff;color:#000;font:16px/1.4 -apple-system,BlinkMacSys
 .viewer .sheet,.panning .sheet{cursor:grab}
 #board.drag .sheet{cursor:grabbing}
 .text{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:pre-wrap}
-#tools,#watch{position:fixed;top:env(safe-area-inset-top);right:max(14px,env(safe-area-inset-right));z-index:2;display:flex;align-items:center;justify-content:end;flex-wrap:wrap}
+#tools,#watch{position:fixed;top:calc(var(--view-top,0px) + env(safe-area-inset-top));right:calc(var(--view-right,0px) + max(14px,env(safe-area-inset-right)));z-index:2;display:flex;align-items:center;justify-content:end;flex-wrap:wrap}
 #watch{font-size:14px;padding:12px 8px;background:white}
 button,a{font:inherit;background:#fff;color:#000;border:0;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
 button{padding:0 10px;min-height:44px;min-width:50px;touch-action:manipulation}
@@ -22,6 +22,24 @@ button:focus-visible,input:focus-visible{outline:1px solid black;outline-offset:
 button:hover{text-decoration-thickness:2px}
 #tools button{font-size:15px}
 #tools button:active{text-decoration:none}
+#sideways {
+  position:fixed;
+  bottom:calc(var(--view-bottom,0px) + max(10px,env(safe-area-inset-bottom)));
+  left:calc(var(--view-left,0px) + max(10px,env(safe-area-inset-left)));
+  z-index:3;
+  display:flex;
+  border:1px solid #111;
+  background:white;
+}
+#sideways button {
+  min-width:44px;
+  min-height:44px;
+  padding:0 7px;
+  font:600 21px/1 system-ui,sans-serif;
+  text-decoration:none;
+}
+#sideways button + button {border-left:1px solid #ccc}
+#sideways button:disabled {opacity:.28;cursor:default}
 .erasing #mode{font-weight:600}
 #share{width:min(370px,92vw);color:black;background:white;padding:22px;border:1px solid black;border-radius:0}
 #share::backdrop{background:rgba(255,255,255,.65)}
@@ -31,8 +49,8 @@ p{margin:12px 0;font-size:15px;line-height:1.48}
 .row{display:flex;justify-content:space-between;margin:12px -10px -10px}
 #note{position:fixed;bottom:max(8px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:90vw;width:max-content;margin:0;padding:7px 12px;background:#fff;text-align:center;pointer-events:none}
 noscript{position:relative;display:block;margin:2em}
-@media(max-width:1100px){:root{--top:44px}#tools,#watch{right:max(6px,env(safe-area-inset-right))}}
-@media(min-width:1101px){#tools{top:12px;flex-direction:column;align-items:end}#mode{order:-1}}
+@media(max-width:1100px){:root{--top:44px}#tools,#watch{right:calc(var(--view-right,0px) + max(6px,env(safe-area-inset-right)))}}
+@media(min-width:1101px){#tools{top:calc(var(--view-top,0px) + 12px);flex-direction:column;align-items:end}#mode{order:-1}}
 @media print{#tools,#note,#share,#watch{display:none!important}body,#board{position:static;display:block;overflow:visible}#paper{width:100%!important;margin:0}.sheet{break-after:page}.sheet+.sheet::before{display:none}.sheet:last-child{break-after:auto}@page{size:letter;margin:0}}
 
 /* Check controls are centered on the printed problem and part labels. */
@@ -171,7 +189,7 @@ textarea::placeholder{color:#555}
 #previous button:hover{text-decoration:underline}
 #questions #askError{padding-top:10px;margin-bottom:0;font-weight:550}
 #questions #listen{font-size:20px;font-weight:500}
-@media(min-width:1101px){#tools{align-items:center;right:9px;gap:0;max-width:94px}#tools #live{font-size:12px;white-space:normal;min-width:65px;max-width:78px}#questions{top:16px;right:99px}}
+@media(min-width:1101px){#tools{align-items:center;right:calc(var(--view-right,0px) + 9px);gap:0;max-width:94px}#tools #live{font-size:12px;white-space:normal;min-width:65px;max-width:78px}#questions{top:16px;right:99px}}
 @media(max-width:625px){#tools button{padding:0 7px;min-width:34px}#tools #notes,#tools #live{font-size:12px}#questions{right:12px;top:calc(48px + env(safe-area-inset-top));padding:8px 12px 10px}}
 #questions.follow-up {
   --panel-bottom:calc(var(--keyboard-inset,0px) + max(10px,env(safe-area-inset-bottom)));
@@ -183,3 +201,4 @@ textarea::placeholder{color:#555}
 @media(max-width:365px){#tools button{padding:0 5px}#tools #live{max-width:88px;white-space:normal}#tools #speak,#tools #ask{min-width:34px}}
 @media(max-width:365px){#tools #finger{font-size:12px}}
 @media print{.check,#questions,.page-reply,.tutor-marks{display:none!important}}
+@media print{#sideways{display:none!important}}
