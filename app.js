@@ -1,0 +1,406 @@
+import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
+import {broadcast,isView,watch} from './live.js';
+
+const $=id=>document.getElementById(id);
+const board=$('board'),paper=$('paper'),mode=$('mode');
+const SVG='http://www.w3.org/2000/svg',counts={practice:15,review:5};
+const prefix='algebra-review:2:',db=storage();
+const docs=new Map(),pages=[],pointers=new Map();
+const details=fetch('pages.json').then(r=>r.json()).catch(()=>null);
+const validPage=(d,n)=>(d==='practice'||d==='review')&&Number.isInteger(n)&&n>0&&n<=counts[d];
+const key=(d,n)=>d+'-'+n;
+let scale=1,space=false,erase=false,penSeen=false,penDown=false,active=null,pan=null,pinch=null;
+let current=null,remote=null,host=null,viewer=null,seq=0,remoteSeq=-1,ready=false,writingOK=true;
+let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false;
+let undo=[],redo=[];
+history.scrollRestoration='manual';
+function get(key){try{return localStorage.getItem(prefix+key)}catch{return null}}
+function put(key,value){try{localStorage.setItem(prefix+key,value)}catch{}}
+penSeen=get('pen')==='1';
+function note(text,ms=2700){
+  $('note').textContent=text;$('note').hidden=false;clearTimeout(note.timer);
+  note.timer=setTimeout(()=>$('note').hidden=true,ms);
+}
+function failure(){
+  if(writingOK)note('This browser can’t save handwriting. Print or save your work before closing.',7000);
+  writingOK=false;
+}
+function makePage(doc,num,journal){
+  const el=document.createElement('section'),img=new Image(),svg=document.createElementNS(SVG,'svg');
+  const id=key(doc,num),label=(doc==='practice'?'Practice':'Review')+' page '+num+' of '+counts[doc];
+  el.className='sheet';el.dataset.page=id;el.setAttribute('aria-label',label);
+  img.draggable=false;img.alt=label;img.decoding='async';img.loading='lazy';
+  img.onerror=()=>{img.alt='Page unavailable. Check your connection and reload.'};
+  img.src='pages/'+id+'.webp';
+  svg.setAttribute('viewBox','0 0 '+PW+' '+PH);
+  svg.setAttribute('aria-label',isView?'Live handwriting':'Write on this page');
+  const text=document.createElement('div');text.className='text';
+  details.then(m=>{if(m)text.textContent=m[doc].pages[num-1][2]});
+  el.append(img,svg,text);
+  const obj={el,img,svg,id,journal,doc,num,index:pages.length};
+  docs.set(id,obj);pages.push(obj);paper.append(el);
+  render(obj);return obj;
+}
+function mark(stroke){
+  const path=document.createElementNS(SVG,'path');
+  path.setAttribute('stroke-width',stroke[1]);path.setAttribute('d',line(stroke));return path;
+}
+function render(obj){
+  obj.svg.replaceChildren(...obj.journal.strokes.map(mark));
+}
+function geometry(){
+  let base=Math.min(940,board.clientWidth);
+  if(isView)base=Math.min(base,(board.clientHeight-2)*PW/PH);
+  paper.style.setProperty('--width',(base*scale)+'px');
+}
+function position(){
+  const r=paper.getBoundingClientRect();
+  return {x:(board.scrollLeft+board.clientWidth/2)/r.width,
+    y:board.scrollTop/(r.height/pages.length||1)};
+}
+function restore(x,y){
+  const r=paper.getBoundingClientRect();
+  board.scrollTop=y*r.height/pages.length;board.scrollLeft=x*r.width-board.clientWidth/2;
+}
+function remember(){
+  if(!ready||isView)return;
+  const {x,y}=position();
+  put('position',JSON.stringify({x,y,scale}));
+}
+function anchor(x,y){
+  const r=paper.getBoundingClientRect();return [(x-r.left)/r.width,(y-r.top)/r.height];
+}
+function zoom(to,x=board.clientWidth/2,y=board.getBoundingClientRect().top+board.clientHeight/2,fixed){
+  const a=fixed||anchor(x,y);
+  scale=clamp(to,.6,5);geometry();
+  const r=paper.getBoundingClientRect();
+  board.scrollBy(r.left+r.width*a[0]-x,r.top+r.height*a[1]-y);
+  deferPosition();
+}
+function observed(){
+  if(isView||!pages.length)return current;
+  if(active)return active.obj;
+  const h=paper.getBoundingClientRect().height/pages.length;
+  const index=clamp(Math.floor((board.scrollTop+Math.min(h*.5,board.clientHeight*.5))/h),0,pages.length-1);
+  return pages[index];
+}
+function choose(obj){
+  if(!obj||obj===current)return;
+  current=obj;publish();
+}
+function deferPosition(){
+  if(!ready||isView)return;
+  clearTimeout(scrollTimer);
+  scrollTimer=setTimeout(()=>{choose(observed());remember()},130);
+}
+function jump(doc,n){
+  const pg=docs.get(key(doc,n));if(!pg)return;
+  finish();pg.img.loading='eager';board.scrollTop=pg.el.offsetTop;
+  choose(pg);remember();
+}
+function openAtHash(){
+  if(isView)return;
+  const target=/^#(review|practice)(?:-(\d{1,2}))?$/.exec(location.hash);
+  if(target)jump(target[1],Number(target[2])||1);
+  if(location.hash==='#share')shareDialog();
+  if(target||location.hash==='#share')history.replaceState(null,'',location.pathname+location.search);
+}
+board.addEventListener('scroll',deferPosition,{passive:true});
+window.addEventListener('resize',()=>{
+  if(!ready||!pages.length)return;
+  const {x,y}=position();geometry();restore(x,y);deferPosition();
+});
+board.addEventListener('wheel',e=>{
+  if(e.ctrlKey||e.metaKey){e.preventDefault();zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY)}
+},{passive:false});
+function setMode(value){
+  if(isView)return;
+  finish();erase=value;mode.textContent=erase?'Write':'Erase';
+  mode.title=erase?'Switch to pencil':'Switch to eraser';
+  document.body.classList.toggle('erasing',erase);
+}
+mode.onclick=e=>{if(!didHold||!e.detail)setMode(!erase);didHold=false};
+mode.addEventListener('pointerdown',()=>{
+  didHold=false;clearTimeout(holdTimer);
+  holdTimer=setTimeout(()=>{didHold=true;shareDialog()},800);
+});
+for(const event of ['pointerup','pointercancel','pointerleave'])mode.addEventListener(event,()=>clearTimeout(holdTimer));
+mode.addEventListener('contextmenu',e=>e.preventDefault());
+function save(obj){
+  if(isView)return;
+  db.save(obj.id,obj.journal.strokes).catch(failure);
+  if(obj===current)publish();
+}
+function change(reverse){
+  finish();
+  const from=reverse?redo:undo,to=reverse?undo:redo;
+  if(!from.length)return;
+  const obj=from.pop();
+  if(!obj.journal.step(reverse))return;
+  to.push(obj);render(obj);save(obj);
+  if(obj.el.getBoundingClientRect().bottom<1||obj.el.getBoundingClientRect().top>innerHeight)jump(obj.doc,obj.num);
+}
+function point(e,obj){
+  const r=obj.el.getBoundingClientRect();
+  const round=n=>Math.round(n*100)/100;
+  return [round(clamp((e.clientX-r.left)*PW/r.width,0,PW)),round(clamp((e.clientY-r.top)*PH/r.height,0,PH))];
+}
+function sample(e){
+  const {obj,stroke}=active;
+  const [x,y]=point(e,obj);
+  if(stroke){
+    const pts=stroke[2],last=pts.at(-1);
+    if(!last||Math.hypot(x-last[0],y-last[1])>.25)pts.push([x,y]);
+    return;
+  }
+  const p=active.last||[x,y],r=Math.max(3,8*PW/obj.el.clientWidth);
+  const steps=Math.ceil(Math.hypot(x-p[0],y-p[1])/r)||1;
+  let next=obj.journal.strokes;
+  for(let i=1;i<=steps;i++){
+    const q=[p[0]+(x-p[0])*i/steps,p[1]+(y-p[1])*i/steps];
+    next=next.filter(s=>!hits(s,q,r));
+  }
+  if(next.length!==obj.journal.strokes.length){
+    obj.journal.strokes=next;
+    active.changed=true;
+  }
+  active.last=[x,y];
+}
+function refresh(){
+  if(mouseFrame)return;
+  mouseFrame=requestAnimationFrame(()=>{
+    mouseFrame=null;
+    if(!active)return;
+    const {obj,path,stroke}=active;
+    if(stroke){
+      path.setAttribute('d',line(stroke));
+      const now=performance.now();
+      if(host?.active()&&now-previewTime>=32){
+        previewTime=now;host.send({type:'ink',seq,stroke});
+      }
+    }else if(active.changed){active.changed=false;render(obj);publish()}
+  });
+}
+function finish(cancel=false){
+  if(!active)return;
+  const {obj,stroke,before,path}=active;active=null;
+  const j=obj.journal;
+  if(cancel){
+    j.strokes=before;render(obj);publish();return;
+  }
+  if(stroke?.[2].length){
+    j.strokes=[...j.strokes,stroke];path.setAttribute('d',line(stroke));
+  }else render(obj);
+  if(j.record(before)){
+    undo.push(obj);if(undo.length>80)undo.shift();redo.length=0;
+    save(obj);
+  }
+}
+function gesture(){
+  const [a,b]=[...pointers.values()];
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,dist:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y))};
+}
+function beginPan(e){
+  pan={id:e.pointerId,x:e.clientX,y:e.clientY,top:board.scrollTop,left:board.scrollLeft};
+  board.classList.add('drag');
+}
+board.addEventListener('pointerdown',e=>{
+  if(!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
+  if(e.pointerType==='pen'){
+    if(active?.type==='touch')finish(true);
+    pointers.clear();pan=pinch=null;penDown=true;
+    if(!penSeen&&!isView){penSeen=true;put('pen','1')}
+  }
+  board.setPointerCapture(e.pointerId);
+  if(e.pointerType==='touch'){
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pointers.size>=2){
+      finish(true);pan=null;
+      const g=gesture();pinch={scale,dist:g.dist,anchor:anchor(g.x,g.y)};return;
+    }
+  }
+  const obj=docs.get(e.target.closest('.sheet')?.dataset.page);
+  if(!obj||isView||space||e.button===1||e.pointerType==='touch'&&penSeen){beginPan(e);return}
+  if(active)return;
+  e.preventDefault();clearTimeout(scrollTimer);choose(obj);
+  const stroke=erase||e.button===5?null:[0,1.5,[]];
+  active={obj,id:e.pointerId,type:e.pointerType,before:obj.journal.strokes,stroke};
+  sample(e);
+  if(stroke){active.path=mark(stroke);obj.svg.append(active.path)}
+  refresh();
+});
+board.addEventListener('pointermove',e=>{
+  if(pointers.has(e.pointerId)){
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinch&&pointers.size>=2){
+      const g=gesture();zoom(pinch.scale*g.dist/pinch.dist,g.x,g.y,pinch.anchor);return;
+    }
+  }
+  if(pan?.id===e.pointerId){board.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return}
+  if(active?.id!==e.pointerId)return;
+  const samples=e.getCoalescedEvents?.();
+  if(samples?.length)for(const s of samples)sample(s);
+  else sample(e);
+  refresh();
+});
+function endPointer(e){
+  if(e.pointerType==='pen')penDown=false;
+  pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;
+  if(pan?.id===e.pointerId)pan=null;
+  if(!pan)board.classList.remove('drag');
+  if(active?.id!==e.pointerId)return;
+  if(e.type==='pointerup')sample(e);
+  finish();
+}
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(ev,endPointer);
+board.addEventListener('contextmenu',e=>e.preventDefault());
+for(const ev of ['gesturestart','gesturechange','gestureend'])board.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+
+async function download(){
+  finish();
+  const target=observed()?.doc;
+  if(!target||isView)return;
+  try{
+    const books=new Map(pages.map(p=>[p.id,p.journal]));
+    const data=await annotatedPDF(target,await details,books);
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(data);link.download='Algebra-II-'+target+'-with-work.pdf';
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  }catch{note('Couldn’t create the PDF. Check your connection and try again.')}
+}
+window.addEventListener('keydown',e=>{
+  if(!ready||e.target.tagName==='INPUT'||$('share').open)return;
+  if(e.metaKey||e.ctrlKey){
+    if(e.key.toLowerCase()==='z'&&!isView){e.preventDefault();change(e.shiftKey)}
+    if(e.key.toLowerCase()==='s'&&!isView){e.preventDefault();download()}
+    return;
+  }
+  if(e.altKey)return;
+  if(e.key===' '&&e.target.tagName!=='BUTTON'){
+    e.preventDefault();space=true;document.body.classList.add('panning');
+  }
+  if(['+','=','-','0'].includes(e.key)){
+    e.preventDefault();zoom(e.key==='0'?1:scale*(e.key==='-'?.8:1.25));return;
+  }
+  if(isView)return;
+  if(e.key==='e')setMode(true);
+  if(e.key==='p'||e.key==='Escape')setMode(false);
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault();
+    const obj=pages[observed().index+(e.key==='ArrowRight'?1:-1)];
+    if(obj)jump(obj.doc,obj.num);
+  }
+  if(e.key==='PageDown'||e.key==='PageUp'){
+    e.preventDefault();board.scrollBy(0,board.clientHeight*(e.key==='PageDown'?.9:-.9));
+  }
+  if(e.key==='Home'||e.key==='End'){
+    e.preventDefault();board.scrollTop=e.key==='Home'?0:board.scrollHeight;
+  }
+  if(e.key==='r')jump('review',1);
+  if(e.key==='a')jump('practice',1);
+});
+function stopPan(){
+  space=false;board.classList.remove('drag');document.body.classList.remove('panning');
+}
+window.addEventListener('keyup',e=>{if(e.key===' ')stopPan()});
+window.addEventListener('blur',()=>{finish();pointers.clear();pan=pinch=null;penDown=false;stopPan();remember()});
+window.addEventListener('beforeprint',()=>{for(const p of pages)p.img.loading='eager'});
+function snapshot(){
+  return {type:'page',doc:current.doc,page:current.num,seq,strokes:current.journal.strokes};
+}
+function publish(){
+  if(isView)return;
+  seq++;
+  if(current&&host?.active())host.send(snapshot());
+}
+function accept(msg){
+  if(!isView||!Number.isSafeInteger(msg?.seq))return;
+  if(msg.type==='page'&&validPage(msg.doc,msg.page)&&valid(msg.strokes)){
+    remoteSeq=msg.seq;remote=null;
+    const journal=new Journal(msg.strokes);
+    if(current?.id!==key(msg.doc,msg.page)){
+      paper.replaceChildren();docs.clear();pages.length=0;
+      current=makePage(msg.doc,msg.page,journal);current.img.loading='eager';
+      board.scrollTo(Math.max(0,(board.scrollWidth-board.clientWidth)/2),0);
+    }else{current.journal=journal;render(current)}
+    $('watch').textContent=(current.doc==='practice'?'Practice ':'Review ')+current.num+' · Live';
+    return true;
+  }
+  if(msg.type==='ink'&&valid([msg.stroke])){
+    if(remoteSeq!==msg.seq||!current)return false;
+    if(!remote){remote=mark(msg.stroke);current.svg.append(remote)}
+    else remote.setAttribute('d',line(msg.stroke));
+  }
+}
+function viewerState(title,clear){
+  $('watch').textContent=title;
+  if(clear){
+    current=remote=null;remoteSeq=-1;paper.replaceChildren();docs.clear();pages.length=0;
+  }
+}
+function shareDialog(){
+  if(isView||$('share').open)return;
+  finish();choose(observed());$('share').showModal();
+}
+function stopShare(){
+  host?.close();host=null;
+  $('live').hidden=$('started').hidden=$('copy').hidden=true;
+  $('start').hidden=false;$('copy').textContent='Copy link';$('url').value='';$('cancel').textContent='Cancel';
+  $('share').close();
+}
+function audience({viewers,ready:online,started}){
+  const n=viewers?viewers+(viewers===1?' viewer':' viewers'):'';
+  $('live').textContent=(n?n+' · ':'')+'Stop sharing';
+  $('status').textContent=n?n+' connected':online?'Waiting for a viewer':started?'Reconnecting…':'Connecting…';
+}
+$('start').onclick=()=>{
+  if(host||isView||!current)return;
+  $('start').hidden=true;
+  $('live').hidden=$('started').hidden=$('copy').hidden=false;
+  $('cancel').textContent='Stop sharing';
+  audience({viewers:0,ready:false,started:false});
+  host=broadcast(snapshot,audience);$('url').value=host.url;
+};
+$('url').onclick=e=>e.target.select();
+$('copy').onclick=async()=>{
+  if(!host)return;
+  if($('copy').textContent==='Done'){$('share').close();$('copy').textContent='Copy link';return}
+  try{
+    await navigator.clipboard.writeText(host.url);$('share').close();
+    note('Link copied. Keep this tab open.');
+  }catch{
+    $('url').focus();$('url').select();
+    $('status').textContent='Copy the selected link, then tap Done.';
+    $('copy').textContent='Done';
+  }
+};
+$('live').onclick=stopShare;
+$('cancel').onclick=stopShare;
+$('share').addEventListener('cancel',()=>{didHold=false});
+window.addEventListener('hashchange',()=>{
+  if(isView||location.hash.startsWith('#view=')){location.reload();return}
+  if(ready)openAtHash();
+});
+window.addEventListener('pagehide',()=>{finish();remember();host?.close();viewer?.close()});
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){finish();remember()}});
+async function init(){
+  if(isView){
+    document.body.classList.add('viewer');$('tools').hidden=true;$('watch').hidden=false;
+    document.title='Live view · Algebra II';
+    geometry();ready=true;viewer=watch(accept,viewerState);
+    return;
+  }
+  let books=new Map(),pos={};
+  try{books=await db.getAll()}catch{failure()}
+  try{pos=JSON.parse(get('position'))||{}}catch{}
+  if(Number.isFinite(pos.scale))scale=clamp(pos.scale,.6,5);
+  for(const [doc,count] of Object.entries(counts)){
+    for(let i=1;i<=count;i++)makePage(doc,i,books.get(key(doc,i))||new Journal());
+  }
+  geometry();restore(pos.x??.5,pos.y??0);
+  ready=true;current=observed();openAtHash();
+  current.img.loading='eager';
+}
+init();
