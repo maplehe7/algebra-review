@@ -67,18 +67,27 @@ function initializePad(){
     if(!last||Math.hypot(last[0]-x,last[1]-y)>.35)pts.push([x,y]);
   }
   svg.onpointerdown=e=>{
-    if(drawing!==null||e.button!==0)return;
-    e.preventDefault();svg.setPointerCapture(e.pointerId);drawing=e.pointerId;
+    if(e.pointerType==='touch'||e.pointerType!=='pen'&&(drawing!==null||e.button!==0))return;
+    e.preventDefault();
+    try{svg.setPointerCapture(e.pointerId)}catch{}
+    drawing=e.pointerId;
     strokes.push([0,1.5,[]]);add(e);sync();
   };
   svg.onpointermove=e=>{
     if(e.pointerId!==drawing)return;
     const group=e.getCoalescedEvents?.();
-    if(group?.length)for(const t of group)add(t);else add(e);
+    if(group?.length)for(const t of group)add(t);
+    add(e);
     svg.lastChild.setAttribute('d',line(strokes.at(-1)));
   };
-  svg.onpointerup=e=>{if(e.pointerId===drawing){add(e);drawing=null;sync()}};
-  svg.onlostpointercapture=svg.onpointercancel=e=>{if(e.pointerId===drawing)drawing=null};
+  function endStroke(e){
+    if(e.pointerId!==drawing)return;
+    if(e.type==='pointerup')add(e);
+    drawing=null;sync();
+  }
+  window.addEventListener('pointerup',endStroke,true);
+  window.addEventListener('pointercancel',endStroke,true);
+  svg.onlostpointercapture=e=>{if(!svg.hasPointerCapture(e.pointerId))endStroke(e)};
   $('unwrite').onclick=()=>{if(drawing===null){strokes.pop();sync()}};
   function clear(){drawing=null;strokes=[];sync()}
   $('wipe').onclick=clear;
@@ -342,12 +351,13 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
     if(kind==='ask'&&!drawing.length&&!text){error('Add a question first.');return}
     const {number=null,part=null,previousFeedback=null,previousMarks=[]}=target;
     const key=targetKey(obj.id,number,part);
-    const matching=items.find(t=>itemKey(t)===key&&t.kind==='check'&&!t.answer&&!t.error);
+    const revision=workVersion(obj.journal.strokes);
+    const matching=items.find(t=>itemKey(t)===key&&t.kind==='check'&&t.workVersion===revision&&!t.answer&&!t.error);
     if(kind==='check'&&matching){showItem(matching);return}
     const id=token(),work={};
     for(const p of pages)if(p.journal.strokes.length)work[p.id]=p.journal.strokes;
     const item={id,kind,title:titleFor(obj,target),number,part,page:obj.id,drawing,text,previousFeedback,previousMarks,
-      workVersion:workVersion(obj.journal.strokes)};
+      workVersion:revision};
     const packet={type:'request',kind,id,focus:obj.id,number,part,text,drawing,work,previousFeedback,previousMarks};
     pending.set(id,{packet,last:0});
     if(retry)items=items.filter(old=>old.id!==retry.id);
@@ -359,6 +369,7 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
     const key=targetKey(obj.id,number,part), label='Check problem '+number+(part?' part '+part:'');
     const button=icon('',label,()=>{
       if(voiceMode)return;
+      finish();
       const item=items.find(t=>itemKey(t)===key);
       if(item&&(item.workVersion==null||item.workVersion===workVersion(obj.journal.strokes))){
         showItem(item);return;

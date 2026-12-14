@@ -1,4 +1,4 @@
-import {installQuestions} from './questions.js?v=6';
+import {installQuestions} from './questions.js?v=14';
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
 import {isView as legacyViewer,watch as legacyWatch} from './live.js';
 import {broadcast,watch as roomWatch} from './room.js';
@@ -247,13 +247,10 @@ function refresh(){
     }else if(active.changed){active.changed=false;render(obj);publish()}
   });
 }
-function finish(cancel=false){
+function finish(){
   if(!active)return;
   const {obj,stroke,before,path}=active;active=null;
   const j=obj.journal;
-  if(cancel){
-    j.strokes=before;render(obj);publish();return;
-  }
   if(stroke?.[2].length){
     j.strokes=[...j.strokes,stroke];path.setAttribute('d',line(stroke));
   }else render(obj);
@@ -302,36 +299,41 @@ function beginPan(id,x,y){
   pan={id,x,y,top:board.scrollTop,left:board.scrollLeft};
   board.classList.add('drag');
 }
+function capturePointer(id){
+  try{board.setPointerCapture(id)}catch{}
+}
 board.addEventListener('pointerdown',e=>{
-  if(!ready||e.pointerType!=='touch'&&![0,1,5].includes(e.button))return;
-  if(e.pointerType==='touch'&&active?.type==='pen')return;
+  if(!ready||e.pointerType==='mouse'&&![0,1,5].includes(e.button))return;
+  const touch=e.pointerType==='touch',pen=e.pointerType==='pen';
+  if(touch&&active?.type==='pen')return;
   if(!pointers.size)suppressTouchClickUntil=0;
   const button=e.target.closest('button');
-  if(button&&e.pointerType!=='touch')return;
-  if(e.pointerType==='pen'){
-    if(active?.type==='touch')finish(true);
+  if(button&&!touch&&!pen)return;
+  if(pen){
+    // A new Pencil contact can arrive after the browser drops the previous release.
+    finish();
     pointers.clear();pan=null;cancelPinch();
   }
-  if(e.pointerType==='touch'){
+  if(touch){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size>=2){
-      finish(true);
+      finish();
       pan=null;
       if(pinchFrame)cancelAnimationFrame(pinchFrame);
       pinchFrame=0;
-      for(const id of pointers.keys())board.setPointerCapture(id);
+      for(const id of pointers.keys())capturePointer(id);
       startPinch();
       suppressTouchClickUntil=performance.now()+300;
       return;
     }
+    if(!isView)return;
   }
-  if(button)return;
-  board.setPointerCapture(e.pointerId);
+  capturePointer(e.pointerId);
   const obj=docs.get(e.target.closest('.sheet')?.dataset.page);
-  if(isView||e.pointerType!=='touch'&&(!obj||space||e.button===1)){
+  if(isView||!obj||space||e.button===1){
     beginPan(e.pointerId,e.clientX,e.clientY);return;
   }
-  if(!obj||active)return;
+  if(active)return;
   e.preventDefault();clearTimeout(scrollTimer);choose(obj);
   const stroke=erase||e.button===5?null:[0,1.5,[]];
   active={obj,id:e.pointerId,type:e.pointerType,before:obj.journal.strokes,stroke};
@@ -354,11 +356,12 @@ board.addEventListener('pointermove',e=>{
   if(active?.id!==e.pointerId)return;
   const samples=e.getCoalescedEvents?.();
   if(samples?.length)for(const s of samples)sample(s);
-  else sample(e);
+  sample(e);
   refresh();
 });
 function endPointer(e){
-  if(e.type==='lostpointercapture'&&e.target!==board)return;
+  if(e.type==='lostpointercapture'&&(e.target!==board||board.hasPointerCapture(e.pointerId)))return;
+  if(active?.id!==e.pointerId&&pan?.id!==e.pointerId&&!pointers.has(e.pointerId))return;
   if(pinchFrame&&pointers.has(e.pointerId))applyPinch();
   const wasTracked=pointers.delete(e.pointerId);
   if(wasTracked&&(pinch||pointers.size>=2)){
@@ -372,9 +375,10 @@ function endPointer(e){
   if(e.type==='pointerup')sample(e);
   finish();
 }
-for(const ev of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(ev,endPointer);
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,endPointer,true);
+board.addEventListener('lostpointercapture',endPointer);
 board.addEventListener('click',e=>{
-  if(!e.detail||performance.now()>suppressTouchClickUntil)return;
+  if(!e.detail||e.pointerType!=='pen'&&performance.now()>suppressTouchClickUntil)return;
   e.preventDefault();e.stopImmediatePropagation();
 },true);
 board.addEventListener('contextmenu',e=>e.preventDefault());
