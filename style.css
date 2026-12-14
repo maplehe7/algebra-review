@@ -24,7 +24,7 @@ button:hover{text-decoration-thickness:2px}
 #tools button:active{text-decoration:none}
 #sideways {
   position:fixed;
-  bottom:calc(var(--view-bottom,0px) + max(10px,env(safe-area-inset-bottom)));
+  top:calc(var(--view-top,0px) + var(--top) + env(safe-area-inset-top) + 8px);
   left:calc(var(--view-left,0px) + max(10px,env(safe-area-inset-left)));
   z-index:3;
   display:flex;
