@@ -1,4 +1,4 @@
-import {installQuestions} from './questions.js?v=14';
+import {installQuestions} from './questions.js?v=16';
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
 import {isView as legacyViewer,watch as legacyWatch} from './live.js';
 import {broadcast,watch as roomWatch} from './room.js';

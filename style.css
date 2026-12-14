@@ -152,8 +152,6 @@ noscript{position:relative;display:block;margin:2em}
 #questions #desk{font-size:12px;margin:0 0 7px}
 #questions #desk:empty{display:none}
 #questions #hideCard{min-width:36px;padding:0;font-size:21px;text-decoration:none}
-#questions #words{font:16px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;width:100%;min-height:67px;max-height:145px;color:black;background:white;resize:vertical;border:1px solid #888;padding:9px;border-radius:0;user-select:text;-webkit-user-select:text;outline-offset:1px}
-textarea::placeholder{color:#555}
 #questions .action{background:black;color:white;text-decoration:none;padding:0 15px}
 #questions .action:disabled{opacity:.45}
 #questions .row{padding-right:10px;margin:8px -10px -3px}

@@ -190,11 +190,9 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
       voiceMode=false;labelClose('Minimize');
       $('discard').onclick=()=>endVoice(false);
       if(!m.answer||m.error){
-        showComposer();error(m.error||'Dictation failed. Try the keyboard microphone.');return;
+        showComposer();error('Couldn’t transcribe that. Try again or write your question.');return;
       }
-      $('words').value=[$('words').value,m.answer].filter(Boolean).join(' ');
-      if(p.send)submit('ask',p.obj,p.target);
-      else{showComposer();$('words').focus()}
+      submit('ask',p.obj,p.target,null,clean(m.answer));
       return;
     }
     if(!i||i.answer)return;
@@ -342,12 +340,12 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
   function showComposer(){
     show('compose',followUpReply?'Follow up · '+titleFor(focus,composeTarget):'Ask');
   }
-  function submit(kind,obj,target={},retry=null){
+  function submit(kind,obj,target={},retry=null,dictation=''){
     if(mustPair()||!obj)return;
     if(recorder||stream){error('Finish dictating first.');return}
     finish();choose(obj);
     const drawing=kind==='check'?[]:retry?retry.drawing:pad.get();
-    const text=kind==='check'?'':retry?retry.text:clean($('words').value);
+    const text=kind==='check'?'':retry?retry.text:dictation;
     if(kind==='ask'&&!drawing.length&&!text){error('Add a question first.');return}
     const {number=null,part=null,previousFeedback=null,previousMarks=[]}=target;
     const key=targetKey(obj.id,number,part);
@@ -362,7 +360,7 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
     pending.set(id,{packet,last:0});
     if(retry)items=items.filter(old=>old.id!==retry.id);
     items.unshift(item);saveItems();
-    if(kind==='ask'){pad.clear();$('words').value=''}
+    if(kind==='ask')pad.clear();
     showItem(item);dispatch(id);
   }
   function placeCheck(obj,number,part,x,y){
@@ -421,16 +419,16 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
       recorder.stop();
     }
   }
-  async function speak(auto=true){
+  async function speak(fromToolbar){
     if(voiceMode||mustPair())return;
-    if(auto)compose(observed());
+    if(fromToolbar)compose(observed());
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
-      $('words').focus();error('Use the microphone on your keyboard to dictate in this browser.');return;
+      error('Microphone unavailable in this browser. Write your question in the pad.');return;
     }
     const turn=++session;voiceMode=true;
     show('recording','Dictate');
     labelClose('Cancel');
-    $('finishVoice').disabled=true;$('finishVoice').textContent=auto?'Stop & send':'Transcribe';
+    $('finishVoice').disabled=true;
     $('listen').textContent='Waiting for microphone…';
     try{
       const source=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
@@ -447,13 +445,13 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
           const blob=new Blob(segments,{type});
           if(!blob.size||blob.size>2400000)throw Error('Recording too long or empty. Try a shorter question.');
           const id=token(),audio=pack(new Uint8Array(await blob.arrayBuffer()));
-          pending.set(id,{packet:{type:'request',kind:'voice',id,audio},voice:true,send:auto,target:composeTarget,obj:focus,last:0});
+          pending.set(id,{packet:{type:'request',kind:'voice',id,audio},voice:true,target:composeTarget,obj:focus,last:0});
           $('listen').textContent='Transcribing on your Mac…';
           $('discard').onclick=()=>{pending.delete(id);voiceMode=false;compose(focus,composeTarget);$('discard').onclick=()=>endVoice(false)};
           await dispatch(id);
         }catch(e){voiceMode=false;compose(focus,composeTarget);error(e.message)}
       };
-      recorder.onerror=()=>{session++;closeMic();compose(focus,composeTarget);error('Recording failed. Try keyboard dictation.')};
+      recorder.onerror=()=>{session++;closeMic();compose(focus,composeTarget);error('Recording failed. Try again or write your question.')};
       recorder.start();
       $('discard').onclick=()=>endVoice(false);
       const started=Date.now();$('finishVoice').disabled=false;
@@ -465,8 +463,8 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
       elapsed();recordTimer=setInterval(elapsed,350);
     }catch{
       if(turn!==session)return;
-      closeMic();compose(focus,composeTarget);$('words').focus();
-      error('Microphone unavailable. Allow microphone access or use keyboard dictation.');
+      closeMic();compose(focus,composeTarget);
+      error('Allow microphone access or write your question.');
     }
   }
   $('speak').onclick=()=>speak(true);
