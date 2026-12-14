@@ -7,15 +7,14 @@ const isView=legacyViewer||location.hash==='#watch'||query.has('watch');
 const watch=legacyViewer?legacyWatch:roomWatch;
 
 const $=id=>document.getElementById(id);
-const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit'),finger=$('finger');
+const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit');
 const SVG='http://www.w3.org/2000/svg',counts={practice:15,review:5};
 const prefix='algebra-review:2:',db=storage();
 const docs=new Map(),pages=[],pointers=new Map();
 const details=fetch('pages.json').then(r=>r.json()).catch(()=>null);
 const validPage=(d,n)=>(d==='practice'||d==='review')&&Number.isInteger(n)&&n>0&&n<=counts[d];
 const key=(d,n)=>d+'-'+n;
-let scale=1,space=false,erase=false,penSeen=false,active=null,pan=null,pinch=null;
-let fingerDraw=false;
+let scale=1,space=false,erase=false,active=null,pan=null,pinch=null;
 let current=null,remote=null,host=null,viewer=null,seq=0,remoteSeq=-1,ready=false,writingOK=true;
 let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false,suppressTouchClickUntil=0;
 let viewportInsets=null;
@@ -23,7 +22,6 @@ let undo=[],redo=[];
 history.scrollRestoration='manual';
 function get(key){try{return localStorage.getItem(prefix+key)}catch{return null}}
 function put(key,value){try{localStorage.setItem(prefix+key,value)}catch{}}
-penSeen=get('pen')==='1';
 function note(text,ms=2700){
   $('note').textContent=text;$('note').hidden=false;clearTimeout(note.timer);
   note.timer=setTimeout(()=>$('note').hidden=true,ms);
@@ -58,24 +56,11 @@ function render(obj){
 function hasHorizontalRoom(){
   return board.scrollWidth>board.clientWidth+2;
 }
-function updateFingerMode(){
-  finger.hidden=isView||!hasHorizontalRoom()||!matchMedia('(any-pointer: coarse)').matches;
-  finger.textContent=fingerDraw?'Draw':'Pan';
-  const label=fingerDraw?'Switch finger to panning':'Switch finger to drawing';
-  finger.setAttribute('aria-label',label);
-  finger.title=label;
-}
-finger.onclick=()=>{
-  finish();
-  fingerDraw=!fingerDraw;
-  updateFingerMode();
-};
 function geometry(){
   let base=Math.min(940,board.clientWidth);
   if(isView)base=Math.min(base,(board.clientHeight-2)*PW/PH);
   paper.style.setProperty('--width',(base*scale)+'px');
   fit.hidden=isView||Math.abs(scale-1)<.01;
-  updateFingerMode();
 }
 function position(){
   const r=paper.getBoundingClientRect();
@@ -262,12 +247,14 @@ function gesture(){
   const [a,b]=[...pointers.values()];
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,dist:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y))};
 }
-function beginPan(id,x,y,onButton=false){
-  pan={id,x,y,top:board.scrollTop,left:board.scrollLeft,onButton,moved:false};
-  board.classList.add('drag');
+function startPinch(){
+  if(pointers.size!==2){pinch=null;return}
+  const {x,y,dist}=gesture();
+  pinch={scale,dist,anchor:anchor(x,y)};
 }
-function fingerPans(){
-  return isView||(hasHorizontalRoom()?!fingerDraw:penSeen);
+function beginPan(id,x,y){
+  pan={id,x,y,top:board.scrollTop,left:board.scrollLeft};
+  board.classList.add('drag');
 }
 board.addEventListener('pointerdown',e=>{
   if(!ready||e.pointerType!=='touch'&&![0,1,5].includes(e.button))return;
@@ -278,7 +265,6 @@ board.addEventListener('pointerdown',e=>{
   if(e.pointerType==='pen'){
     if(active?.type==='touch')finish(true);
     pointers.clear();pan=pinch=null;
-    if(!penSeen&&!isView){penSeen=true;put('pen','1')}
   }
   if(e.pointerType==='touch'){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -286,24 +272,18 @@ board.addEventListener('pointerdown',e=>{
       finish(true);
       pan=null;
       for(const id of pointers.keys())board.setPointerCapture(id);
-      if(!pinch){
-        const g=gesture();
-        pinch={scale,dist:g.dist,anchor:anchor(g.x,g.y)};
-      }
+      startPinch();
       suppressTouchClickUntil=performance.now()+300;
       return;
     }
   }
-  if(button){
-    if(e.pointerType==='touch'&&fingerPans())beginPan(e.pointerId,e.clientX,e.clientY,true);
-    return;
-  }
+  if(button)return;
   board.setPointerCapture(e.pointerId);
   const obj=docs.get(e.target.closest('.sheet')?.dataset.page);
-  if(!obj||isView||space||e.button===1||e.pointerType==='touch'&&fingerPans()){
+  if(isView||e.pointerType!=='touch'&&(!obj||space||e.button===1)){
     beginPan(e.pointerId,e.clientX,e.clientY);return;
   }
-  if(active)return;
+  if(!obj||active)return;
   e.preventDefault();clearTimeout(scrollTimer);choose(obj);
   const stroke=erase||e.button===5?null:[0,1.5,[]];
   active={obj,id:e.pointerId,type:e.pointerType,before:obj.journal.strokes,stroke};
@@ -314,18 +294,12 @@ board.addEventListener('pointerdown',e=>{
 board.addEventListener('pointermove',e=>{
   if(pointers.has(e.pointerId)){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-    if(pinch&&pointers.size>=2){
+    if(pinch&&pointers.size===2){
       const g=gesture();zoom(pinch.scale*g.dist/pinch.dist,g.x,g.y,pinch.anchor);return;
     }
   }
   if(pan?.id===e.pointerId){
-    const dx=pan.x-e.clientX,dy=pan.y-e.clientY;
-    if(pan.onButton&&!pan.moved){
-      if(Math.hypot(dx,dy)<7)return;
-      board.setPointerCapture(e.pointerId);
-      pan.moved=true;
-    }
-    board.scrollTo(pan.left+dx,pan.top+dy);
+    board.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);
     return;
   }
   if(active?.id!==e.pointerId)return;
@@ -337,21 +311,11 @@ board.addEventListener('pointermove',e=>{
 function endPointer(e){
   if(e.type==='lostpointercapture'&&e.target!==board)return;
   const wasTracked=pointers.delete(e.pointerId);
-  if(wasTracked&&pinch){
+  if(wasTracked&&(pinch||pointers.size>=2)){
     suppressTouchClickUntil=performance.now()+300;
-    if(pointers.size>=2){
-      const g=gesture();
-      pinch={scale,dist:g.dist,anchor:anchor(g.x,g.y)};
-    }else{
-      pinch=null;
-      const remaining=[...pointers.entries()][0];
-      if(remaining)beginPan(remaining[0],remaining[1].x,remaining[1].y);
-    }
+    startPinch();
   }
-  if(pan?.id===e.pointerId){
-    if(pan.onButton&&pan.moved)suppressTouchClickUntil=performance.now()+300;
-    pan=null;
-  }
+  if(pan?.id===e.pointerId)pan=null;
   if(!pan)board.classList.remove('drag');
   if(active?.id!==e.pointerId)return;
   if(e.type==='pointerup')sample(e);

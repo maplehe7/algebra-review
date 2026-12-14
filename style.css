@@ -181,5 +181,4 @@ textarea::placeholder{color:#555}
   max-height:calc(100dvh - var(--panel-bottom) - 20px);
 }
 @media(max-width:365px){#tools button{padding:0 5px}#tools #live{max-width:88px;white-space:normal}#tools #speak,#tools #ask{min-width:34px}}
-@media(max-width:365px){#tools #finger{font-size:12px}}
 @media print{.check,#questions,.page-reply,.tutor-marks{display:none!important}}
