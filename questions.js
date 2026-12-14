@@ -47,49 +47,103 @@ function workVersion(strokes){
   for(let i=0;i<data.length;i++)hash=Math.imul(hash^data.charCodeAt(i),16777619);
   return hash>>>0;
 }
-function renderPaths(svg,strokes){
-  svg.replaceChildren(...strokes.map(s=>{
-    const p=vector('path');p.setAttribute('d',line(s));return p;
-  }))
-}
 function initializePad(){
-  const svg=$('pad');
+  const pad=$('pad'),surface=$('padbox');
   let strokes=[],drawing=null;
-  function sync(){
-    renderPaths(svg,strokes);
+  function updateControls(){
     $('writeHere').hidden=strokes.length>0;
     $('wipe').disabled=$('unwrite').disabled=!strokes.length;
   }
-  function add(e){
-    const r=svg.getBoundingClientRect(),x=Math.round(clamp(600*(e.clientX-r.left)/r.width,0,600)*10)/10;
-    const y=Math.round(clamp(240*(e.clientY-r.top)/r.height,0,240)*10)/10;
-    const pts=strokes.at(-1)[2],last=pts.at(-1);
-    if(!last||Math.hypot(last[0]-x,last[1]-y)>.35)pts.push([x,y]);
+  function add(point){
+    const rect=pad.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    const x=Math.round(clamp(600*(point.clientX-rect.left)/rect.width,0,600)*10)/10;
+    const y=Math.round(clamp(240*(point.clientY-rect.top)/rect.height,0,240)*10)/10;
+    const points=drawing.stroke[2],last=points.at(-1);
+    if(!last||Math.hypot(last[0]-x,last[1]-y)>.35)points.push([x,y]);
   }
-  svg.onpointerdown=e=>{
-    if(e.pointerType==='touch'||e.pointerType!=='pen'&&(drawing!==null||e.button!==0))return;
+  function paint(){
+    if(drawing.stroke[2].length)drawing.path.setAttribute('d',line(drawing.stroke));
+  }
+  function begin(point,pen,pointerId,touchId=null){
+    if(!pad.clientWidth)return;
+    const stroke=[0,1.5,[]],path=vector('path');
+    drawing={pen,pointerId,touchId,stroke,path,started:performance.now(),
+      x:point.clientX,y:point.clientY,moved:false};
+    add(point);
+    strokes.push(stroke);
+    pad.append(path);
+    paint();updateControls();
+  }
+  function sameStart(point){
+    return drawing?.pen&&!drawing.moved&&performance.now()-drawing.started<90&&
+      Math.hypot(point.clientX-drawing.x,point.clientY-drawing.y)<10;
+  }
+  function capture(id){try{surface.setPointerCapture(id)}catch{}}
+  function complete(point){
+    if(point){add(point);paint()}
+    drawing=null;
+  }
+  surface.onpointerdown=e=>{
+    const pen=e.pointerType==='pen';
+    if(e.pointerType==='touch'||!pen&&(drawing||e.button!==0))return;
     e.preventDefault();
-    try{svg.setPointerCapture(e.pointerId)}catch{}
-    drawing=e.pointerId;
-    strokes.push([0,1.5,[]]);add(e);sync();
+    if(pen&&drawing?.touchId!=null&&drawing.pointerId===null&&sameStart(e)){
+      drawing.pointerId=e.pointerId;
+      return;
+    }
+    capture(e.pointerId);
+    begin(e,pen,e.pointerId);
   };
-  svg.onpointermove=e=>{
-    if(e.pointerId!==drawing)return;
-    const group=e.getCoalescedEvents?.();
-    if(group?.length)for(const t of group)add(t);
-    add(e);
-    svg.lastChild.setAttribute('d',line(strokes.at(-1)));
+  surface.onpointermove=e=>{
+    if(drawing?.touchId!=null)return;
+    const pen=e.pointerType==='pen',contact=pen&&(e.pressure>0||!!(e.buttons&33));
+    if(drawing?.pointerId===e.pointerId&&drawing.pen&&!contact){complete();return}
+    if(drawing?.pointerId!==e.pointerId){
+      if(!contact)return;
+      capture(e.pointerId);
+      begin(e,true,e.pointerId);
+    }
+    if(!drawing)return;
+    drawing.moved=true;
+    for(const point of e.getCoalescedEvents?.()||[])add(point);
+    add(e);paint();
   };
-  function endStroke(e){
-    if(e.pointerId!==drawing)return;
-    if(e.type==='pointerup')add(e);
-    drawing=null;sync();
+  function endPointer(e){
+    if(drawing?.pointerId!==e.pointerId)return;
+    if(drawing.touchId!=null&&e.type!=='pointerup')return;
+    complete(e.type==='pointerup'?e:null);
   }
-  window.addEventListener('pointerup',endStroke,true);
-  window.addEventListener('pointercancel',endStroke,true);
-  svg.onlostpointercapture=e=>{if(!svg.hasPointerCapture(e.pointerId))endStroke(e)};
-  $('unwrite').onclick=()=>{if(drawing===null){strokes.pop();sync()}};
-  function clear(){drawing=null;strokes=[];sync()}
+  for(const event of ['pointerup','pointercancel'])window.addEventListener(event,endPointer,true);
+  surface.onlostpointercapture=e=>{if(!surface.hasPointerCapture(e.pointerId))endPointer(e)};
+  function stylus(event){
+    return Array.from(event.changedTouches).find(touch=>touch.touchType==='stylus');
+  }
+  surface.addEventListener('touchstart',e=>{
+    const touch=stylus(e);
+    if(!touch)return;
+    e.preventDefault();
+    if(drawing?.touchId==null&&sameStart(touch))drawing.touchId=touch.identifier;
+    else begin(touch,true,null,touch.identifier);
+  },{passive:false});
+  surface.addEventListener('touchmove',e=>{
+    const touch=stylus(e);
+    if(!touch)return;
+    e.preventDefault();
+    if(!drawing)begin(touch,true,null,touch.identifier);
+    if(drawing?.touchId!==touch.identifier)return;
+    drawing.moved=true;add(touch);paint();
+  },{passive:false});
+  function endTouch(e){
+    const touch=stylus(e);
+    if(touch&&drawing?.touchId===touch.identifier)complete(e.type==='touchend'?touch:null);
+  }
+  for(const event of ['touchend','touchcancel'])window.addEventListener(event,endTouch,true);
+  $('unwrite').onclick=()=>{
+    if(drawing||!strokes.length)return;
+    strokes.pop();pad.lastElementChild?.remove();updateControls();
+  };
+  function clear(){drawing=null;strokes=[];pad.replaceChildren();updateControls()}
   $('wipe').onclick=clear;
   return {clear,get:()=>strokes};
 }
