@@ -22,24 +22,6 @@ button:focus-visible,input:focus-visible{outline:1px solid black;outline-offset:
 button:hover{text-decoration-thickness:2px}
 #tools button{font-size:15px}
 #tools button:active{text-decoration:none}
-#sideways {
-  position:fixed;
-  top:calc(var(--view-top,0px) + var(--top) + env(safe-area-inset-top) + 8px);
-  left:calc(var(--view-left,0px) + max(10px,env(safe-area-inset-left)));
-  z-index:3;
-  display:flex;
-  border:1px solid #111;
-  background:white;
-}
-#sideways button {
-  min-width:44px;
-  min-height:44px;
-  padding:0 7px;
-  font:600 21px/1 system-ui,sans-serif;
-  text-decoration:none;
-}
-#sideways button + button {border-left:1px solid #ccc}
-#sideways button:disabled {opacity:.28;cursor:default}
 .erasing #mode{font-weight:600}
 #share{width:min(370px,92vw);color:black;background:white;padding:22px;border:1px solid black;border-radius:0}
 #share::backdrop{background:rgba(255,255,255,.65)}
@@ -201,4 +183,3 @@ textarea::placeholder{color:#555}
 @media(max-width:365px){#tools button{padding:0 5px}#tools #live{max-width:88px;white-space:normal}#tools #speak,#tools #ask{min-width:34px}}
 @media(max-width:365px){#tools #finger{font-size:12px}}
 @media print{.check,#questions,.page-reply,.tutor-marks{display:none!important}}
-@media print{#sideways{display:none!important}}

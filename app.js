@@ -8,7 +8,6 @@ const watch=legacyViewer?legacyWatch:roomWatch;
 
 const $=id=>document.getElementById(id);
 const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit'),finger=$('finger');
-const sideways=$('sideways'),panLeft=$('panLeft'),panRight=$('panRight');
 const SVG='http://www.w3.org/2000/svg',counts={practice:15,review:5};
 const prefix='algebra-review:2:',db=storage();
 const docs=new Map(),pages=[],pointers=new Map();
@@ -59,18 +58,6 @@ function render(obj){
 function hasHorizontalRoom(){
   return board.scrollWidth>board.clientWidth+2;
 }
-function updateSideways(){
-  const room=board.scrollWidth-board.clientWidth;
-  sideways.hidden=isView||room<=2;
-  panLeft.disabled=board.scrollLeft<=1;
-  panRight.disabled=board.scrollLeft>=room-1;
-}
-function panSideways(direction){
-  board.scrollLeft=clamp(board.scrollLeft+direction*board.clientWidth*.7,0,board.scrollWidth-board.clientWidth);
-  updateSideways();
-}
-panLeft.onclick=()=>panSideways(-1);
-panRight.onclick=()=>panSideways(1);
 function updateFingerMode(){
   finger.hidden=isView||!hasHorizontalRoom()||!matchMedia('(any-pointer: coarse)').matches;
   finger.textContent=fingerDraw?'Draw':'Pan';
@@ -89,7 +76,6 @@ function geometry(){
   paper.style.setProperty('--width',(base*scale)+'px');
   fit.hidden=isView||Math.abs(scale-1)<.01;
   updateFingerMode();
-  updateSideways();
 }
 function position(){
   const r=paper.getBoundingClientRect();
@@ -133,7 +119,6 @@ function zoom(to,x=board.clientWidth/2,y=board.getBoundingClientRect().top+board
   scale=clamp(to,.6,5);geometry();
   const r=paper.getBoundingClientRect();
   board.scrollBy(r.left+r.width*a[0]-x,r.top+r.height*a[1]-y);
-  updateSideways();
   deferPosition();
 }
 function fitWidth(){
@@ -173,10 +158,7 @@ function openAtHash(){
   if(location.hash==='#share'||query.has('share')){query.delete('share');history.replaceState(null,'',location.pathname);shareDialog()}
   if(target||location.hash==='#share')history.replaceState(null,'',location.pathname+location.search);
 }
-board.addEventListener('scroll',()=>{
-  updateSideways();
-  deferPosition();
-},{passive:true});
+board.addEventListener('scroll',deferPosition,{passive:true});
 window.addEventListener('resize',()=>{
   if(!ready||!pages.length)return;
   const {x,y}=position();geometry();restore(x,y);deferPosition();
@@ -420,7 +402,7 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();
     const direction=e.key==='ArrowRight'?1:-1;
     if(hasHorizontalRoom()){
-      panSideways(direction);
+      board.scrollLeft+=direction*board.clientWidth*.7;
       return;
     }
     const obj=pages[observed().index+direction];
