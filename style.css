@@ -87,6 +87,7 @@ noscript{position:relative;display:block;margin:2em}
 }
 .page-reply {
   position:fixed;
+  pointer-events:none;
   width:max-content;
   max-width:min(325px,var(--available-width,calc(100vw - 24px)));
   display:flex;
@@ -135,6 +136,7 @@ noscript{position:relative;display:block;margin:2em}
   justify-content:end;
 }
 .reply-actions button {
+  pointer-events:auto;
   min-width:29px;
   min-height:35px;
   font:600 16px/1 system-ui,sans-serif;

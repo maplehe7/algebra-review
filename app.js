@@ -302,6 +302,41 @@ function beginPan(id,x,y){
 function capturePointer(id){
   try{board.setPointerCapture(id)}catch{}
 }
+function sheetAt(input){
+  const sheet=input.target?.closest?.('.sheet')||
+    document.elementFromPoint(input.clientX,input.clientY)?.closest('.sheet');
+  return docs.get(sheet?.dataset.page);
+}
+function startInk(input,obj,type,source,id,hardwareErase=false){
+  clearTimeout(scrollTimer);choose(obj);
+  const stroke=erase||hardwareErase?null:[0,1.5,[]];
+  active={
+    obj,id,type,source,before:obj.journal.strokes,stroke,
+    origin:[input.clientX,input.clientY],started:performance.now(),
+    pointerId:source==='pointer'?id:null,moved:false,
+  };
+  sample(input);
+  if(stroke){active.path=mark(stroke);obj.svg.append(active.path)}
+  refresh();
+}
+function resetPenNavigation(){
+  pointers.clear();pan=null;cancelPinch();
+  clearTimeout(scrollTimer);
+}
+function samePenStart(input){
+  return active?.type==='pen'&&!active.moved&&performance.now()-active.started<90&&
+    Math.hypot(input.clientX-active.origin[0],input.clientY-active.origin[1])<10;
+}
+function startPenPointer(event,obj){
+  if(active?.source==='stylus'&&active.pointerId===null&&samePenStart(event)){
+    active.pointerId=event.pointerId;
+    return;
+  }
+  finish();
+  resetPenNavigation();
+  capturePointer(event.pointerId);
+  startInk(event,obj,'pen','pointer',event.pointerId,event.button===5||!!(event.buttons&32));
+}
 board.addEventListener('pointerdown',e=>{
   if(!ready||e.pointerType==='mouse'&&![0,1,5].includes(e.button))return;
   const touch=e.pointerType==='touch',pen=e.pointerType==='pen';
@@ -309,10 +344,10 @@ board.addEventListener('pointerdown',e=>{
   if(!pointers.size)suppressTouchClickUntil=0;
   const button=e.target.closest('button');
   if(button&&!touch&&!pen)return;
-  if(pen){
-    // A new Pencil contact can arrive after the browser drops the previous release.
-    finish();
-    pointers.clear();pan=null;cancelPinch();
+  if(pen&&!isView&&!space){
+    const obj=sheetAt(e);
+    if(!obj)return;
+    e.preventDefault();startPenPointer(e,obj);return;
   }
   if(touch){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -334,12 +369,8 @@ board.addEventListener('pointerdown',e=>{
     beginPan(e.pointerId,e.clientX,e.clientY);return;
   }
   if(active)return;
-  e.preventDefault();clearTimeout(scrollTimer);choose(obj);
-  const stroke=erase||e.button===5?null:[0,1.5,[]];
-  active={obj,id:e.pointerId,type:e.pointerType,before:obj.journal.strokes,stroke};
-  sample(e);
-  if(stroke){active.path=mark(stroke);obj.svg.append(active.path)}
-  refresh();
+  e.preventDefault();
+  startInk(e,obj,e.pointerType,'pointer',e.pointerId,e.button===5);
 });
 board.addEventListener('pointermove',e=>{
   if(pointers.has(e.pointerId)){
@@ -353,7 +384,16 @@ board.addEventListener('pointermove',e=>{
     board.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);
     return;
   }
-  if(active?.id!==e.pointerId)return;
+  if(active?.source==='stylus')return;
+  const penContact=e.pointerType==='pen'&&(e.pressure>0||!!(e.buttons&33));
+  if(active?.id===e.pointerId&&active?.type==='pen'&&!penContact){finish();return}
+  if(active?.id!==e.pointerId){
+    if(!ready||isView||space||!penContact)return;
+    const obj=sheetAt(e);
+    if(!obj)return;
+    startPenPointer(e,obj);
+  }
+  active.moved=true;
   const samples=e.getCoalescedEvents?.();
   if(samples?.length)for(const s of samples)sample(s);
   sample(e);
@@ -361,7 +401,9 @@ board.addEventListener('pointermove',e=>{
 });
 function endPointer(e){
   if(e.type==='lostpointercapture'&&(e.target!==board||board.hasPointerCapture(e.pointerId)))return;
-  if(active?.id!==e.pointerId&&pan?.id!==e.pointerId&&!pointers.has(e.pointerId))return;
+  const ownsStroke=active&&active.pointerId===e.pointerId&&
+    (active.source==='pointer'||e.type==='pointerup'&&e.pointerType==='pen');
+  if(!ownsStroke&&pan?.id!==e.pointerId&&!pointers.has(e.pointerId))return;
   if(pinchFrame&&pointers.has(e.pointerId))applyPinch();
   const wasTracked=pointers.delete(e.pointerId);
   if(wasTracked&&(pinch||pointers.size>=2)){
@@ -371,12 +413,50 @@ function endPointer(e){
   }
   if(pan?.id===e.pointerId)pan=null;
   if(!pan)board.classList.remove('drag');
-  if(active?.id!==e.pointerId)return;
+  if(!ownsStroke)return;
   if(e.type==='pointerup')sample(e);
   finish();
 }
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,endPointer,true);
 board.addEventListener('lostpointercapture',endPointer);
+
+// Safari can report Pencil contact through Touch events as well as Pointer events.
+function stylusContact(event){return Array.from(event.changedTouches).find(touch=>touch.touchType==='stylus')}
+function beginStylusTouch(touch){
+  const obj=sheetAt(touch);
+  if(!obj)return;
+  resetPenNavigation();
+  if(active?.source==='pointer'&&samePenStart(touch)){
+    active.source='stylus';active.id=touch.identifier;
+    return;
+  }
+  finish();
+  startInk(touch,obj,'pen','stylus',touch.identifier);
+}
+board.addEventListener('touchstart',e=>{
+  if(!ready||isView||space)return;
+  const touch=stylusContact(e);
+  if(!touch)return;
+  e.preventDefault();beginStylusTouch(touch);
+},{passive:false});
+board.addEventListener('touchmove',e=>{
+  if(!ready||isView||space)return;
+  const touch=stylusContact(e);
+  if(!touch)return;
+  e.preventDefault();
+  if(!active)beginStylusTouch(touch);
+  if(active?.source==='stylus'&&active.id===touch.identifier){
+    active.moved=true;sample(touch);refresh();
+  }
+},{passive:false});
+function endStylusTouch(e){
+  if(active?.source!=='stylus')return;
+  const touch=Array.from(e.changedTouches).find(touch=>touch.identifier===active.id&&touch.touchType==='stylus');
+  if(!touch)return;
+  if(e.type==='touchend')sample(touch);
+  finish();
+}
+for(const event of ['touchend','touchcancel'])window.addEventListener(event,endStylusTouch,true);
 board.addEventListener('click',e=>{
   if(!e.detail||e.pointerType!=='pen'&&performance.now()>suppressTouchClickUntil)return;
   e.preventDefault();e.stopImmediatePropagation();
