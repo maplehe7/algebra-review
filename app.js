@@ -1,4 +1,4 @@
-import {installQuestions} from './questions.js?v=17';
+import {installQuestions} from './questions.js?v=18';
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
 import {isView as legacyViewer,watch as legacyWatch} from './live.js';
 import {broadcast,watch as roomWatch} from './room.js';
@@ -482,7 +482,7 @@ async function download(){
     setTimeout(()=>URL.revokeObjectURL(link.href),60000);
   }catch{note('Couldn’t create the PDF. Check your connection and try again.')}
 }
-const editingControl='input,textarea,dialog,[contenteditable],#questions';
+const editingControl='input,textarea,dialog,[contenteditable],#questions,.pin-message.scrollable';
 document.addEventListener('keydown',e=>{
   if(!e.metaKey&&!e.ctrlKey)return;
   if(e.key==='0'||e.code==='Digit0'||e.code==='Numpad0'){

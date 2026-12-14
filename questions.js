@@ -172,6 +172,12 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
     const visible=x>=left&&x<=right&&y>=top&&y<=bottom;
     pin.classList.toggle('docked',!visible);
     pin.style.setProperty('--available-width',Math.max(0,right-left)+'px');
+    pin.style.setProperty('--available-height',Math.max(0,bottom-top-2)+'px');
+    const message=pin.querySelector('.pin-message');
+    const scrollable=message.scrollHeight>message.clientHeight;
+    message.classList.toggle('scrollable',scrollable);
+    if(scrollable)message.tabIndex=0;
+    else message.removeAttribute('tabindex');
     const width=pin.offsetWidth,height=pin.offsetHeight;
     const pinX=visible?clamp(x-17,left,right-width):Math.max(left,right-width);
     const below=visible&&y-height-10<top;
@@ -333,7 +339,7 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
   function replyText(item){
     if(item.error)return 'Try again.';
     if(!item.answer)return alive?'Checking…':'Waiting for Mac…';
-    return item.status ? item.answer : item.answer.split(/(?<=[.!?])\s+/)[0];
+    return item.answer;
   }
   function replyActions(item){
     const row=el('div',null,'reply-actions');

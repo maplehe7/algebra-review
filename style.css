@@ -121,15 +121,17 @@ noscript{position:relative;display:block;margin:2em}
   margin-right:4px;
 }
 .pin-message {
+  min-width:0;
+  max-height:var(--available-height,calc(100dvh - 70px));
   font-size:clamp(12px,2.5vw,15px);
   line-height:1.25;
   padding:4px 0;
   overflow-wrap:anywhere;
-  display:-webkit-box;
-  -webkit-line-clamp:2;
-  -webkit-box-orient:vertical;
-  overflow:hidden;
+  white-space:pre-wrap;
+  overflow:auto;
+  overscroll-behavior:contain;
 }
+.pin-message.scrollable {pointer-events:auto;touch-action:pan-y}
 .reply-actions {
   flex:none;
   display:flex;
