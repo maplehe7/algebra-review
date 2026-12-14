@@ -4,7 +4,7 @@
 html,body{touch-action:manipulation}
 body{margin:0;background:#fff;color:#000;font:16px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #board{position:fixed;inset:calc(var(--top) + env(safe-area-inset-top)) 0 0;overflow:auto;overscroll-behavior:none;overflow-anchor:none;touch-action:none;outline:none;-webkit-touch-callout:none;scrollbar-width:thin}
-#paper{width:var(--width);margin:0 auto;padding-bottom:env(safe-area-inset-bottom)}
+#paper{width:var(--width);margin-inline-start:max(0px,calc((100% - var(--width))/2));padding-bottom:env(safe-area-inset-bottom)}
 .sheet{position:relative;display:block;width:100%;aspect-ratio:17 / 22;background:white;overflow:hidden}
 .sheet+.sheet::before{position:absolute;content:"";inset:0 0 auto;height:1px;background:rgba(0,0,0,.13);pointer-events:none}
 .sheet img,.sheet svg{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
@@ -33,7 +33,7 @@ p{margin:12px 0;font-size:15px;line-height:1.48}
 noscript{position:relative;display:block;margin:2em}
 @media(max-width:1100px){:root{--top:44px}#tools,#watch{right:max(6px,env(safe-area-inset-right))}}
 @media(min-width:1101px){#tools{top:12px;flex-direction:column;align-items:end}#mode{order:-1}}
-@media print{#tools,#note,#share,#watch{display:none!important}body,#board{position:static;display:block;overflow:visible}#paper{width:100%!important}.sheet{break-after:page}.sheet+.sheet::before{display:none}.sheet:last-child{break-after:auto}@page{size:letter;margin:0}}
+@media print{#tools,#note,#share,#watch{display:none!important}body,#board{position:static;display:block;overflow:visible}#paper{width:100%!important;margin:0}.sheet{break-after:page}.sheet+.sheet::before{display:none}.sheet:last-child{break-after:auto}@page{size:letter;margin:0}}
 
 /* Check controls are centered on the printed problem and part labels. */
 #speak,#ask{display:grid;place-items:center;min-width:44px;padding:0;text-decoration:none}
@@ -181,4 +181,5 @@ textarea::placeholder{color:#555}
   max-height:calc(100dvh - var(--panel-bottom) - 20px);
 }
 @media(max-width:365px){#tools button{padding:0 5px}#tools #live{max-width:88px;white-space:normal}#tools #speak,#tools #ask{min-width:34px}}
+@media(max-width:365px){#tools #finger{font-size:12px}}
 @media print{.check,#questions,.page-reply,.tutor-marks{display:none!important}}

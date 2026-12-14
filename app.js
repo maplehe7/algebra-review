@@ -7,7 +7,7 @@ const isView=legacyViewer||location.hash==='#watch'||query.has('watch');
 const watch=legacyViewer?legacyWatch:roomWatch;
 
 const $=id=>document.getElementById(id);
-const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit');
+const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit'),finger=$('finger');
 const SVG='http://www.w3.org/2000/svg',counts={practice:15,review:5};
 const prefix='algebra-review:2:',db=storage();
 const docs=new Map(),pages=[],pointers=new Map();
@@ -15,6 +15,7 @@ const details=fetch('pages.json').then(r=>r.json()).catch(()=>null);
 const validPage=(d,n)=>(d==='practice'||d==='review')&&Number.isInteger(n)&&n>0&&n<=counts[d];
 const key=(d,n)=>d+'-'+n;
 let scale=1,space=false,erase=false,penSeen=false,penDown=false,active=null,pan=null,pinch=null;
+let fingerDraw=false;
 let current=null,remote=null,host=null,viewer=null,seq=0,remoteSeq=-1,ready=false,writingOK=true;
 let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false,suppressTouchClickUntil=0;
 let undo=[],redo=[];
@@ -53,11 +54,27 @@ function mark(stroke){
 function render(obj){
   obj.svg.replaceChildren(...obj.journal.strokes.map(mark));
 }
+function hasHorizontalRoom(){
+  return board.scrollWidth>board.clientWidth+2;
+}
+function updateFingerMode(){
+  finger.hidden=isView||!hasHorizontalRoom()||!matchMedia('(any-pointer: coarse)').matches;
+  finger.textContent=fingerDraw?'Draw':'Pan';
+  const label=fingerDraw?'Switch finger to panning':'Switch finger to drawing';
+  finger.setAttribute('aria-label',label);
+  finger.title=label;
+}
+finger.onclick=()=>{
+  finish();
+  fingerDraw=!fingerDraw;
+  updateFingerMode();
+};
 function geometry(){
   let base=Math.min(940,board.clientWidth);
   if(isView)base=Math.min(base,(board.clientHeight-2)*PW/PH);
   paper.style.setProperty('--width',(base*scale)+'px');
   fit.hidden=isView||Math.abs(scale-1)<.01;
+  updateFingerMode();
 }
 function position(){
   const r=paper.getBoundingClientRect();
@@ -126,7 +143,13 @@ window.addEventListener('resize',()=>{
   const {x,y}=position();geometry();restore(x,y);deferPosition();
 });
 board.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey){e.preventDefault();zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY)}
+  if(e.ctrlKey||e.metaKey){
+    e.preventDefault();zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY);
+  }else if(e.shiftKey&&!e.deltaX&&hasHorizontalRoom()){
+    e.preventDefault();
+    const unit=e.deltaMode===1?16:e.deltaMode===2?board.clientWidth:1;
+    board.scrollLeft+=e.deltaY*unit;
+  }
 },{passive:false});
 function setMode(value){
   if(isView)return;
@@ -215,9 +238,12 @@ function gesture(){
   const [a,b]=[...pointers.values()];
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,dist:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y))};
 }
-function beginPan(id,x,y){
-  pan={id,x,y,top:board.scrollTop,left:board.scrollLeft};
+function beginPan(id,x,y,onButton=false){
+  pan={id,x,y,top:board.scrollTop,left:board.scrollLeft,onButton,moved:false};
   board.classList.add('drag');
+}
+function fingerPans(){
+  return isView||(hasHorizontalRoom()?!fingerDraw:penSeen);
 }
 board.addEventListener('pointerdown',e=>{
   if(!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
@@ -243,10 +269,13 @@ board.addEventListener('pointerdown',e=>{
       return;
     }
   }
-  if(button)return;
+  if(button){
+    if(e.pointerType==='touch'&&fingerPans())beginPan(e.pointerId,e.clientX,e.clientY,true);
+    return;
+  }
   board.setPointerCapture(e.pointerId);
   const obj=docs.get(e.target.closest('.sheet')?.dataset.page);
-  if(!obj||isView||space||e.button===1||e.pointerType==='touch'&&penSeen){
+  if(!obj||isView||space||e.button===1||e.pointerType==='touch'&&fingerPans()){
     beginPan(e.pointerId,e.clientX,e.clientY);return;
   }
   if(active)return;
@@ -264,7 +293,16 @@ board.addEventListener('pointermove',e=>{
       const g=gesture();zoom(pinch.scale*g.dist/pinch.dist,g.x,g.y,pinch.anchor);return;
     }
   }
-  if(pan?.id===e.pointerId){board.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return}
+  if(pan?.id===e.pointerId){
+    const dx=pan.x-e.clientX,dy=pan.y-e.clientY;
+    if(pan.onButton&&!pan.moved){
+      if(Math.hypot(dx,dy)<7)return;
+      board.setPointerCapture(e.pointerId);
+      pan.moved=true;
+    }
+    board.scrollTo(pan.left+dx,pan.top+dy);
+    return;
+  }
   if(active?.id!==e.pointerId)return;
   const samples=e.getCoalescedEvents?.();
   if(samples?.length)for(const s of samples)sample(s);
@@ -286,7 +324,10 @@ function endPointer(e){
       if(remaining)beginPan(remaining[0],remaining[1].x,remaining[1].y);
     }
   }
-  if(pan?.id===e.pointerId)pan=null;
+  if(pan?.id===e.pointerId){
+    if(pan.onButton&&pan.moved)suppressTouchClickUntil=performance.now()+300;
+    pan=null;
+  }
   if(!pan)board.classList.remove('drag');
   if(active?.id!==e.pointerId)return;
   if(e.type==='pointerup')sample(e);
@@ -338,7 +379,12 @@ window.addEventListener('keydown',e=>{
   if(e.key==='p'||e.key==='Escape')setMode(false);
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
     e.preventDefault();
-    const obj=pages[observed().index+(e.key==='ArrowRight'?1:-1)];
+    const direction=e.key==='ArrowRight'?1:-1;
+    if(hasHorizontalRoom()){
+      board.scrollLeft+=direction*board.clientWidth*.7;
+      return;
+    }
+    const obj=pages[observed().index+direction];
     if(obj)jump(obj.doc,obj.num);
   }
   if(e.key==='PageDown'||e.key==='PageUp'){
@@ -428,6 +474,14 @@ async function init(){
   let books=new Map(),pos={};
   try{books=await db.getAll()}catch{failure()}
   try{pos=JSON.parse(get('position'))||{}}catch{}
+  const openFitted=query.has('fit');
+  if(openFitted){
+    pos={...pos,scale:1,x:.5};
+    query.delete('fit');
+    const url=new URL(location.href);
+    url.searchParams.delete('fit');
+    history.replaceState(null,'',url);
+  }
   if(Number.isFinite(pos.scale))scale=clamp(pos.scale,.6,5);
   for(const [doc,count] of Object.entries(counts)){
     for(let i=1;i<=count;i++)makePage(doc,i,books.get(key(doc,i))||new Journal());
@@ -437,6 +491,7 @@ async function init(){
   const help=installQuestions({board,paper,pages,observed,finish,note,choose,jump});
   window.addEventListener('pagehide',help.close);
   openAtHash();
+  if(openFitted)remember();
   current.img.loading='eager';
 }
 init();
