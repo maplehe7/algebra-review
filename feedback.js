@@ -5,7 +5,7 @@ const statuses = ['correct', 'revise', 'empty', 'unclear', 'note'];
 const inBounds = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
 const point = (x, y) => inBounds(x, PW) && inBounds(y, PH);
 
-export function validateFeedback(value) {
+export function validateFeedback(value, allowedParts) {
   const status = statuses.includes(value?.status) ? value.status : 'note';
   const marks = Array.isArray(value?.marks) ? value.marks.slice(0, 6).filter(mark => {
     if (!Array.isArray(mark)) return false;
@@ -17,10 +17,18 @@ export function validateFeedback(value) {
     return shape === 'text' && mark.length === 4 && typeof a === 'string' &&
       a.length <= 42 && a.trim() && !/[\r\n\u0000-\u001f]/.test(a);
   }) : [];
-  return { status, marks };
+  const feedback = { status, marks };
+  if (value?.parts && typeof value.parts === 'object' && !Array.isArray(value.parts)) {
+    feedback.parts = {};
+    for (const [part, result] of Object.entries(value.parts)) {
+      if (/^[a-z]$/.test(part) && (!allowedParts || allowedParts.includes(part)) &&
+          ['correct', 'revise', 'unclear'].includes(result)) feedback.parts[part] = result;
+    }
+  }
+  return feedback;
 }
 
-export function parseTutorReply(reply) {
+export function parseTutorReply(reply, allowedParts) {
   const lines = reply.trim().split(/\r?\n/);
   const marker = lines.findIndex(line => line.trimStart().startsWith('@worksheet '));
   let feedback;
@@ -29,5 +37,5 @@ export function parseTutorReply(reply) {
   }
   const visible = (marker === -1 ? lines : lines.slice(0, marker))
     .map(line => line.trim()).filter(line => line && !line.startsWith('```')).join(' ');
-  return { answer: visible || 'See the marks.', ...validateFeedback(feedback) };
+  return { answer: visible || 'See the marks.', ...validateFeedback(feedback, allowedParts) };
 }

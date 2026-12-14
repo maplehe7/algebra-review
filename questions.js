@@ -1,7 +1,7 @@
 import {privateChannel,isKey,deviceKey,pack} from './private.js';
 import {layout} from './positions.js?v=5';
 import {line,clamp,PW,PH} from './ink.js';
-import {validateFeedback} from './feedback.js?v=5';
+import {validateFeedback} from './feedback.js?v=20';
 import {token} from './relay.js';
 
 const $=id=>document.getElementById(id);
@@ -218,9 +218,12 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
       if(!put('history',items.slice(0,25)))note('This browser can’t keep a copy of your latest answer.');
     }
     $('notes').hidden=!items.length;
-    for(const [key,{button}] of buttons){
-      const item=items.find(t=>itemKey(t)===key);
-      const state=item?.error?'error':item?.answer?(item.status||'note'):item?'waiting':'';
+    for(const [key,{button,part,wholeKey}] of buttons){
+      const item=items.find(t=>itemKey(t)===key||
+        part&&t.kind==='check'&&t.parts&&itemKey(t)===wholeKey);
+      const inherited=item&&itemKey(item)!==key;
+      const state=inherited?(item.parts[part]||''):
+        item?.error?'error':item?.answer?(item.status||'note'):item?'waiting':'';
       button.dataset.state=state;
       button.firstElementChild.textContent=({correct:'✓',revise:'!',empty:'·',unclear:'?',note:'•',waiting:'…',error:'!'})[state]||'○';
     }
@@ -423,13 +426,14 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
     if(kind==='ask')pad.clear();
     showItem(item);dispatch(id);
   }
-  function placeCheck(obj,number,part,x,y){
+  function placeCheck(obj,number,part,x,y,hasParts=false){
     const key=targetKey(obj.id,number,part), label='Check problem '+number+(part?' part '+part:'');
     const button=icon('',label,()=>{
       if(voiceMode)return;
       finish();
-      const item=items.find(t=>itemKey(t)===key);
-      if(item&&(item.workVersion==null||item.workVersion===workVersion(obj.journal.strokes))){
+      const item=items.find(t=>itemKey(t)===key&&(!hasParts||t.kind==='check'));
+      const currentFormat=!hasParts||!item?.answer||!!item.parts;
+      if(item&&currentFormat&&(item.workVersion==null||item.workVersion===workVersion(obj.journal.strokes))){
         showItem(item);return;
       }
       submit('check',obj,{number,part});
@@ -439,12 +443,12 @@ export function installQuestions({board,paper,pages,observed,finish,note,choose,
     button.style.top=y/PH*100+'%';
     const symbol=el('span','○');symbol.setAttribute('aria-hidden','true');
     button.append(symbol);
-    buttons.set(key,{button});
+    buttons.set(key,{button,part,wholeKey:targetKey(obj.id,number,null)});
     obj.el.append(button);
   }
   for(const obj of pages.filter(p=>p.doc==='practice')){
     for(const [number,x,y,parts] of layout[obj.num-1]){
-      placeCheck(obj,number,null,x,y);
+      placeCheck(obj,number,null,x,y,parts.length>0);
       for(const [part,partX,partY] of parts)placeCheck(obj,number,part,partX,partY);
     }
   }
