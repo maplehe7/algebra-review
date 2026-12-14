@@ -1,7 +1,7 @@
 :root{color-scheme:light;--width:940px;--top:0px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-html,body{touch-action:manipulation}
+html,body{touch-action:pan-y}
 body{margin:0;background:#fff;color:#000;font:16px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #board{position:fixed;inset:calc(var(--view-top,0px) + var(--top) + env(safe-area-inset-top)) var(--view-right,0px) var(--view-bottom,0px) var(--view-left,0px);overflow:auto;overscroll-behavior:none;overflow-anchor:none;touch-action:none;outline:none;-webkit-touch-callout:none;scrollbar-width:thin}
 #paper{width:var(--width);margin-inline-start:max(0px,calc((100% - var(--width))/2));padding-bottom:env(safe-area-inset-bottom)}

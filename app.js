@@ -163,10 +163,13 @@ window.addEventListener('resize',()=>{
   if(!ready||!pages.length)return;
   const {x,y}=position();geometry();restore(x,y);deferPosition();
 });
+document.addEventListener('wheel',e=>{
+  if(!e.ctrlKey&&!e.metaKey)return;
+  e.preventDefault();
+  if(ready&&pages.length&&board.contains(e.target))zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY);
+},{capture:true,passive:false});
 board.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey){
-    e.preventDefault();zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY);
-  }else if(e.shiftKey&&!e.deltaX&&hasHorizontalRoom()){
+  if(!e.ctrlKey&&!e.metaKey&&e.shiftKey&&!e.deltaX&&hasHorizontalRoom()){
     e.preventDefault();
     const unit=e.deltaMode===1?16:e.deltaMode===2?board.clientWidth:1;
     board.scrollLeft+=e.deltaY*unit;
@@ -363,7 +366,9 @@ board.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('dblclick',e=>{
   if(!e.target.closest('textarea,input,[contenteditable]'))e.preventDefault();
 },{passive:false});
-for(const ev of ['gesturestart','gesturechange','gestureend'])board.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+for(const event of ['gesturestart','gesturechange','gestureend']){
+  document.addEventListener(event,e=>e.preventDefault(),{capture:true,passive:false});
+}
 
 async function download(){
   finish();
@@ -378,8 +383,27 @@ async function download(){
     setTimeout(()=>URL.revokeObjectURL(link.href),60000);
   }catch{note('Couldn’t create the PDF. Check your connection and try again.')}
 }
+const editingControl='input,textarea,dialog,[contenteditable],#questions';
+document.addEventListener('keydown',e=>{
+  if(!e.metaKey&&!e.ctrlKey)return;
+  if(e.key==='0'||e.code==='Digit0'||e.code==='Numpad0'){
+    if(ready&&pages.length){
+      if(isView)zoom(1);
+      else fitWidth();
+    }
+    // The browser also gets to reset zoom it applied itself.
+    return;
+  }
+  const key=e.key;
+  const zoomOut=key==='-'||e.code==='Minus'||e.code==='NumpadSubtract';
+  const zoomIn=key==='+'||key==='='||e.code==='Equal'||e.code==='NumpadAdd';
+  if(!e.cancelable||!zoomIn&&!zoomOut)return;
+  e.preventDefault();
+  if(!ready||!pages.length||e.altKey||e.target.closest(editingControl)||$('share').open)return;
+  zoom(scale*(zoomOut?.8:1.25));
+},{capture:true});
 window.addEventListener('keydown',e=>{
-  if(!ready||e.target.closest('input,textarea,dialog,[contenteditable],#questions')||$('share').open)return;
+  if(!ready||e.defaultPrevented||e.target.closest(editingControl)||$('share').open)return;
   if(e.metaKey||e.ctrlKey){
     if(e.key.toLowerCase()==='z'&&!isView){e.preventDefault();change(e.shiftKey)}
     if(e.key.toLowerCase()==='s'&&!isView){e.preventDefault();download()}
