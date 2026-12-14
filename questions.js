@@ -84,14 +84,49 @@ function initializePad(){
   $('wipe').onclick=clear;
   return {clear,get:()=>strokes};
 }
-export function installQuestions({pages,observed,finish,note,choose,jump}){
+export function installQuestions({board,paper,pages,observed,finish,note,choose,jump}){
   const pad=initializePad(),buttons=new Map(),pending=new Map();
   const lastItems=get('history',[]);let items=Array.isArray(lastItems)?lastItems:[];
   let focus,selected,screen,link,bootstrap,paired=false,alive=false,lastReply=0,pairTimer,watchdog;
-  let composeTarget={},pin=null,marks=null;
+  let composeTarget={},pin=null,marks=null,pinTarget=null,pinFrame=0,followUpReply=null;
   let recorder=null,stream=null,recordTimer,session=0,voiceMode=false,tick=0;
   const container=$('questions');
   const shown=()=>!container.hidden;
+  const viewport=window.visualViewport;
+  function placeOverlays(){
+    pinFrame=0;
+    const viewTop=viewport?.offsetTop??0;
+    const viewBottom=viewport?viewTop+viewport.height:window.innerHeight;
+    container.style.setProperty('--keyboard-inset',Math.max(0,window.innerHeight-viewBottom)+'px');
+    if(!pin||!pinTarget)return;
+    const viewLeft=viewport?.offsetLeft??0;
+    const viewRight=viewport?viewLeft+viewport.width:window.innerWidth;
+    const bounds=board.getBoundingClientRect();
+    const target=pinTarget.getBoundingClientRect();
+    const x=(target.left+target.right)/2,y=(target.top+target.bottom)/2;
+    const left=Math.max(bounds.left,viewLeft)+12,right=Math.min(bounds.right,viewRight)-12;
+    const top=Math.max(bounds.top,viewTop)+9,bottom=Math.min(bounds.bottom,viewBottom)-12;
+    const visible=x>=left&&x<=right&&y>=top&&y<=bottom;
+    pin.classList.toggle('docked',!visible);
+    pin.style.setProperty('--available-width',Math.max(0,right-left)+'px');
+    const width=pin.offsetWidth,height=pin.offsetHeight;
+    const pinX=visible?clamp(x-17,left,right-width):Math.max(left,right-width);
+    const below=visible&&y-height-10<top;
+    const pinY=visible?clamp(y+(below?12:-height-10),top,bottom-height):Math.max(top,bottom-height);
+    pin.style.left=pinX+'px';
+    pin.style.top=pinY+'px';
+    pin.style.setProperty('--pointer-x',clamp(x-pinX-3,8,width-14)+'px');
+    pin.classList.toggle('below',below);
+  }
+  function scheduleOverlays(){
+    if(!pinFrame)pinFrame=requestAnimationFrame(placeOverlays);
+  }
+  board.addEventListener('scroll',scheduleOverlays,{passive:true});
+  window.addEventListener('resize',scheduleOverlays,{passive:true});
+  viewport?.addEventListener('resize',scheduleOverlays,{passive:true});
+  viewport?.addEventListener('scroll',scheduleOverlays,{passive:true});
+  const pageResize=new ResizeObserver(scheduleOverlays);
+  pageResize.observe(paper);
   function status(){
     $('desk').hidden=paired&&alive;
     $('desk').textContent=paired?'Waiting for Mac…':bootstrap?'Connecting…':'';
@@ -100,11 +135,13 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     $('askError').textContent=msg;$('askError').hidden=!msg;
   }
   function show(id,title){
-    clearPageReply();
+    const followUp=(id==='compose'||id==='recording')&&!!followUpReply;
+    clearPageReply(followUp);
+    container.classList.toggle('follow-up',followUp);
     screen=id;container.hidden=false;
     $('heading').textContent=title;
     for(const section of ['pairInfo','compose','recording','saved','previous'])$(section).hidden=section!==id;
-    container.scrollTop=0;status();error();
+    container.scrollTop=0;status();error();scheduleOverlays();
   }
   function saveItems(){
     items=items.slice(0,80);
@@ -144,11 +181,11 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
       voiceMode=false;labelClose('Minimize');
       $('discard').onclick=()=>endVoice(false);
       if(!m.answer||m.error){
-        show('compose',titleFor(focus));error(m.error||'Dictation failed. Try the keyboard microphone.');return;
+        showComposer();error(m.error||'Dictation failed. Try the keyboard microphone.');return;
       }
       $('words').value=[$('words').value,m.answer].filter(Boolean).join(' ');
       if(p.send)submit('ask',p.obj,p.target);
-      else{show('compose',titleFor(focus,composeTarget));$('words').focus()}
+      else{showComposer();$('words').focus()}
       return;
     }
     if(!i||i.answer)return;
@@ -221,8 +258,9 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     if(paired)return false;
     show('pairInfo',bootstrap?'Pairing this device':'Pair your device first');return true;
   }
-  function clearPageReply(){
-    pin?.remove();marks?.remove();pin=marks=null;
+  function clearPageReply(keepMarks=false){
+    pin?.remove();pin=pinTarget=null;
+    if(!keepMarks){marks?.remove();marks=null}
   }
   function showMarks(obj,item){
     const {marks:instructions}=validateFeedback(item);
@@ -248,18 +286,17 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     clearPageReply();
     container.hidden=true;
     pin=el('div',null,'page-reply');
-    const fromRight=target.x>PW/2;
-    pin.classList.toggle('from-right',fromRight);
-    pin.style.setProperty('--pin-x',(fromRight?PW-target.x:target.x)/PW*100+'%');
-    pin.style.setProperty('--pin-y',target.y/PH*100+'%');
+    pinTarget=target.button;
     const message=el('span',replyText(item),'pin-message');message.setAttribute('role','status');
     const actions=replyActions(item);
-    actions.append(icon('×','Minimize feedback',clearPageReply));
-    pin.append(message,actions);
-    focus.el.append(pin);
+    actions.append(icon('×','Minimize feedback',()=>clearPageReply()));
+    pin.append(el('span',titleFor(focus,item),'pin-target'),message,actions);
+    board.after(pin);
     showMarks(focus,item);
+    scheduleOverlays();
   }
   function showItem(item){
+    followUpReply=null;
     selected=item.id;focus=pages.find(p=>p.id===item.page)||observed();
     const target=buttons.get(itemKey(item));
     if(target){showPin(item,target);return}
@@ -269,6 +306,7 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     area.append(el('div',replyText(item),'feedback'),replyActions(item));
   }
   function historyView(){
+    followUpReply=null;
     selected=null;show('previous','Notes');
     const list=$('previous');list.replaceChildren();
     for(const q of items){
@@ -283,13 +321,17 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
   function compose(obj,target={},previous=null){
     if(mustPair())return;
     finish();choose(obj);focus=obj;selected=null;
+    if(target!==composeTarget)followUpReply=previous;
     composeTarget={
       number:target.number,
       part:target.part,
       previousFeedback:previous?.answer?.slice(0,400)??target.previousFeedback,
       previousMarks:previous ? validateFeedback(previous).marks : target.previousMarks,
     };
-    show('compose',previous?'Follow up · '+titleFor(obj,target):'Ask');
+    showComposer();
+  }
+  function showComposer(){
+    show('compose',followUpReply?'Follow up · '+titleFor(focus,composeTarget):'Ask');
   }
   function submit(kind,obj,target={},retry=null){
     if(mustPair()||!obj)return;
@@ -328,7 +370,7 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     button.style.top=y/PH*100+'%';
     const symbol=el('span','○');symbol.setAttribute('aria-hidden','true');
     button.append(symbol);
-    buttons.set(key,{button,x,y});
+    buttons.set(key,{button});
     obj.el.append(button);
   }
   for(const obj of pages.filter(p=>p.doc==='practice')){
@@ -343,6 +385,7 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
   $('send').onclick=()=>submit('ask',focus,composeTarget);
   $('hideCard').onclick=()=>{
     if(voiceMode){$('discard').click();return}
+    if(followUpReply){showItem(followUpReply);return}
     container.hidden=true;clearPageReply();
   };
 
@@ -442,5 +485,12 @@ export function installQuestions({pages,observed,finish,note,choose,jump}){
     if(isKey(known))attach(known);
     else if(isKey(draft?.code))enroll(draft.code);
   }
-  return {close(){session++;closeMic();link?.close();bootstrap?.close();clearInterval(watchdog);clearInterval(pairTimer)}};
+  return {close(){
+    session++;closeMic();link?.close();bootstrap?.close();clearInterval(watchdog);clearInterval(pairTimer);
+    pageResize.disconnect();cancelAnimationFrame(pinFrame);
+    board.removeEventListener('scroll',scheduleOverlays);
+    window.removeEventListener('resize',scheduleOverlays);
+    viewport?.removeEventListener('resize',scheduleOverlays);
+    viewport?.removeEventListener('scroll',scheduleOverlays);
+  }};
 }

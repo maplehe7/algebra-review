@@ -1,4 +1,4 @@
-import {installQuestions} from './questions.js?v=5';
+import {installQuestions} from './questions.js?v=6';
 import {PW,PH,Journal,hits,clamp,line,storage,valid,annotatedPDF} from './ink.js';
 import {isView as legacyViewer,watch as legacyWatch} from './live.js';
 import {broadcast,watch as roomWatch} from './room.js';
@@ -7,7 +7,7 @@ const isView=legacyViewer||location.hash==='#watch'||query.has('watch');
 const watch=legacyViewer?legacyWatch:roomWatch;
 
 const $=id=>document.getElementById(id);
-const board=$('board'),paper=$('paper'),mode=$('mode');
+const board=$('board'),paper=$('paper'),mode=$('mode'),fit=$('fit');
 const SVG='http://www.w3.org/2000/svg',counts={practice:15,review:5};
 const prefix='algebra-review:2:',db=storage();
 const docs=new Map(),pages=[],pointers=new Map();
@@ -16,7 +16,7 @@ const validPage=(d,n)=>(d==='practice'||d==='review')&&Number.isInteger(n)&&n>0&
 const key=(d,n)=>d+'-'+n;
 let scale=1,space=false,erase=false,penSeen=false,penDown=false,active=null,pan=null,pinch=null;
 let current=null,remote=null,host=null,viewer=null,seq=0,remoteSeq=-1,ready=false,writingOK=true;
-let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false;
+let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false,suppressTouchClickUntil=0;
 let undo=[],redo=[];
 history.scrollRestoration='manual';
 function get(key){try{return localStorage.getItem(prefix+key)}catch{return null}}
@@ -57,6 +57,7 @@ function geometry(){
   let base=Math.min(940,board.clientWidth);
   if(isView)base=Math.min(base,(board.clientHeight-2)*PW/PH);
   paper.style.setProperty('--width',(base*scale)+'px');
+  fit.hidden=isView||Math.abs(scale-1)<.01;
 }
 function position(){
   const r=paper.getBoundingClientRect();
@@ -82,6 +83,15 @@ function zoom(to,x=board.clientWidth/2,y=board.getBoundingClientRect().top+board
   board.scrollBy(r.left+r.width*a[0]-x,r.top+r.height*a[1]-y);
   deferPosition();
 }
+function fitWidth(){
+  if(!ready||isView)return;
+  finish();
+  zoom(1);
+  board.scrollLeft=0;
+  choose(observed());
+  remember();
+}
+fit.onclick=fitWidth;
 function observed(){
   if(isView||!pages.length)return current;
   if(active)return active.obj;
@@ -205,27 +215,40 @@ function gesture(){
   const [a,b]=[...pointers.values()];
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,dist:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y))};
 }
-function beginPan(e){
-  pan={id:e.pointerId,x:e.clientX,y:e.clientY,top:board.scrollTop,left:board.scrollLeft};
+function beginPan(id,x,y){
+  pan={id,x,y,top:board.scrollTop,left:board.scrollLeft};
   board.classList.add('drag');
 }
 board.addEventListener('pointerdown',e=>{
-  if(e.target.closest('button,.page-reply')||!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
+  if(!ready||![0,1,5].includes(e.button)||penDown&&e.pointerType!=='pen')return;
+  if(!pointers.size)suppressTouchClickUntil=0;
+  const button=e.target.closest('button');
+  if(button&&e.pointerType!=='touch')return;
   if(e.pointerType==='pen'){
     if(active?.type==='touch')finish(true);
     pointers.clear();pan=pinch=null;penDown=true;
     if(!penSeen&&!isView){penSeen=true;put('pen','1')}
   }
-  board.setPointerCapture(e.pointerId);
   if(e.pointerType==='touch'){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size>=2){
-      finish(true);pan=null;
-      const g=gesture();pinch={scale,dist:g.dist,anchor:anchor(g.x,g.y)};return;
+      finish(true);
+      pan=null;
+      for(const id of pointers.keys())board.setPointerCapture(id);
+      if(!pinch){
+        const g=gesture();
+        pinch={scale,dist:g.dist,anchor:anchor(g.x,g.y)};
+      }
+      suppressTouchClickUntil=performance.now()+300;
+      return;
     }
   }
+  if(button)return;
+  board.setPointerCapture(e.pointerId);
   const obj=docs.get(e.target.closest('.sheet')?.dataset.page);
-  if(!obj||isView||space||e.button===1||e.pointerType==='touch'&&penSeen){beginPan(e);return}
+  if(!obj||isView||space||e.button===1||e.pointerType==='touch'&&penSeen){
+    beginPan(e.pointerId,e.clientX,e.clientY);return;
+  }
   if(active)return;
   e.preventDefault();clearTimeout(scrollTimer);choose(obj);
   const stroke=erase||e.button===5?null:[0,1.5,[]];
@@ -249,8 +272,20 @@ board.addEventListener('pointermove',e=>{
   refresh();
 });
 function endPointer(e){
+  if(e.type==='lostpointercapture'&&e.target!==board)return;
   if(e.pointerType==='pen')penDown=false;
-  pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;
+  const wasTracked=pointers.delete(e.pointerId);
+  if(wasTracked&&pinch){
+    suppressTouchClickUntil=performance.now()+300;
+    if(pointers.size>=2){
+      const g=gesture();
+      pinch={scale,dist:g.dist,anchor:anchor(g.x,g.y)};
+    }else{
+      pinch=null;
+      const remaining=[...pointers.entries()][0];
+      if(remaining)beginPan(remaining[0],remaining[1].x,remaining[1].y);
+    }
+  }
   if(pan?.id===e.pointerId)pan=null;
   if(!pan)board.classList.remove('drag');
   if(active?.id!==e.pointerId)return;
@@ -258,7 +293,14 @@ function endPointer(e){
   finish();
 }
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(ev,endPointer);
+board.addEventListener('click',e=>{
+  if(!e.detail||performance.now()>suppressTouchClickUntil)return;
+  e.preventDefault();e.stopImmediatePropagation();
+},true);
 board.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('dblclick',e=>{
+  if(!e.target.closest('textarea,input,[contenteditable]'))e.preventDefault();
+},{passive:false});
 for(const ev of ['gesturestart','gesturechange','gestureend'])board.addEventListener(ev,e=>e.preventDefault(),{passive:false});
 
 async function download(){
@@ -286,7 +328,10 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();space=true;document.body.classList.add('panning');
   }
   if(['+','=','-','0'].includes(e.key)){
-    e.preventDefault();zoom(e.key==='0'?1:scale*(e.key==='-'?.8:1.25));return;
+    e.preventDefault();
+    if(e.key==='0'&&!isView)fitWidth();
+    else zoom(e.key==='0'?1:scale*(e.key==='-'?.8:1.25));
+    return;
   }
   if(isView)return;
   if(e.key==='e')setMode(true);
@@ -389,7 +434,7 @@ async function init(){
   }
   geometry();restore(pos.x??.5,pos.y??0);
   ready=true;current=observed();
-  const help=installQuestions({pages,observed,finish,note,choose,jump});
+  const help=installQuestions({board,paper,pages,observed,finish,note,choose,jump});
   window.addEventListener('pagehide',help.close);
   openAtHash();
   current.img.loading='eager';

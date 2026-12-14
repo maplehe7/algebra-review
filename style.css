@@ -1,6 +1,7 @@
 :root{color-scheme:light;--width:940px;--top:0px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
+html,body{touch-action:manipulation}
 body{margin:0;background:#fff;color:#000;font:16px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 #board{position:fixed;inset:calc(var(--top) + env(safe-area-inset-top)) 0 0;overflow:auto;overscroll-behavior:none;overflow-anchor:none;touch-action:none;outline:none;-webkit-touch-callout:none;scrollbar-width:thin}
 #paper{width:var(--width);margin:0 auto;padding-bottom:env(safe-area-inset-bottom)}
@@ -85,11 +86,9 @@ noscript{position:relative;display:block;margin:2em}
   font:600 14px "Segoe Print","Bradley Hand",system-ui,sans-serif;
 }
 .page-reply {
-  position:absolute;
-  left:max(1%,calc(var(--pin-x) - 17px));
-  bottom:calc(100% - var(--pin-y) + 10px);
+  position:fixed;
   width:max-content;
-  max-width:min(325px,calc(99% - var(--pin-x) + 17px));
+  max-width:min(325px,var(--available-width,calc(100vw - 24px)));
   display:flex;
   align-items:center;
   gap:2px;
@@ -99,15 +98,11 @@ noscript{position:relative;display:block;margin:2em}
   z-index:3;
   cursor:auto;
 }
-.page-reply.from-right {
-  left:auto;
-  right:max(1%,calc(var(--pin-x) - 17px));
-}
 .page-reply::after {
   content:"";
   position:absolute;
   bottom:-4px;
-  left:13px;
+  left:var(--pointer-x,13px);
   width:6px;
   height:6px;
   border-right:1px solid #111;
@@ -116,7 +111,14 @@ noscript{position:relative;display:block;margin:2em}
   background:white;
   pointer-events:none;
 }
-.page-reply.from-right::after {left:auto;right:13px}
+.page-reply.below::after {bottom:auto;top:-4px;rotate:225deg}
+.page-reply.docked::after,.pin-target {display:none}
+.page-reply.docked .pin-target {
+  display:block;
+  font-weight:650;
+  font-size:12px;
+  margin-right:4px;
+}
 .pin-message {
   font-size:clamp(12px,2.5vw,15px);
   line-height:1.25;
@@ -171,5 +173,12 @@ textarea::placeholder{color:#555}
 #questions #listen{font-size:20px;font-weight:500}
 @media(min-width:1101px){#tools{align-items:center;right:9px;gap:0;max-width:94px}#tools #live{font-size:12px;white-space:normal;min-width:65px;max-width:78px}#questions{top:16px;right:99px}}
 @media(max-width:625px){#tools button{padding:0 7px;min-width:34px}#tools #notes,#tools #live{font-size:12px}#questions{right:12px;top:calc(48px + env(safe-area-inset-top));padding:8px 12px 10px}}
+#questions.follow-up {
+  --panel-bottom:calc(var(--keyboard-inset,0px) + max(10px,env(safe-area-inset-bottom)));
+  top:auto;
+  right:12px;
+  bottom:var(--panel-bottom);
+  max-height:calc(100dvh - var(--panel-bottom) - 20px);
+}
 @media(max-width:365px){#tools button{padding:0 5px}#tools #live{max-width:88px;white-space:normal}#tools #speak,#tools #ask{min-width:34px}}
 @media print{.check,#questions,.page-reply,.tutor-marks{display:none!important}}
