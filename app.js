@@ -17,7 +17,7 @@ const key=(d,n)=>d+'-'+n;
 let scale=1,space=false,erase=false,active=null,pan=null,pinch=null;
 let current=null,remote=null,host=null,viewer=null,seq=0,remoteSeq=-1,ready=false,writingOK=true;
 let mouseFrame,scrollTimer,previewTime=0,holdTimer,didHold=false,suppressTouchClickUntil=0;
-let viewportInsets=null;
+let viewportInsets=null,viewportUpdatePending=false,pinchFrame=0;
 let undo=[],redo=[];
 history.scrollRestoration='manual';
 function get(key){try{return localStorage.getItem(prefix+key)}catch{return null}}
@@ -56,22 +56,29 @@ function render(obj){
 function hasHorizontalRoom(){
   return board.scrollWidth>board.clientWidth+2;
 }
-function geometry(){
-  let base=Math.min(940,board.clientWidth);
-  if(isView)base=Math.min(base,(board.clientHeight-2)*PW/PH);
-  paper.style.setProperty('--width',(base*scale)+'px');
+function fittedWidth(viewWidth,viewHeight){
+  const width=Math.min(940,viewWidth);
+  return isView?Math.min(width,Math.max(1,viewHeight-2)*PW/PH):width;
+}
+function setPaperWidth(width){
+  paper.style.setProperty('--width',width+'px');
   fit.hidden=isView||Math.abs(scale-1)<.01;
 }
+function geometry(){
+  setPaperWidth(fittedWidth(board.clientWidth,board.clientHeight)*scale);
+}
 function position(){
-  const r=paper.getBoundingClientRect();
-  return {x:(board.scrollLeft+board.clientWidth/2)/r.width,
+  const r=paper.getBoundingClientRect(),view=board.getBoundingClientRect();
+  return {x:(view.left+board.clientWidth/2-r.left)/r.width,
     y:board.scrollTop/(r.height/pages.length||1)};
 }
 function restore(x,y){
   const r=paper.getBoundingClientRect();
-  board.scrollTop=y*r.height/pages.length;board.scrollLeft=x*r.width-board.clientWidth/2;
+  const margin=Math.max(0,(board.clientWidth-r.width)/2);
+  board.scrollTo(margin+x*r.width-board.clientWidth/2,y*r.height/pages.length);
 }
 function fitBrowserViewport(){
+  if(pinch){viewportUpdatePending=true;return}
   const view=window.visualViewport;
   const insets=view?.scale>1.01?{
     top:view.offsetTop,
@@ -96,14 +103,23 @@ function remember(){
   const {y}=position();
   put('position',JSON.stringify({y}));
 }
-function anchor(x,y){
-  const r=paper.getBoundingClientRect();return [(x-r.left)/r.width,(y-r.top)/r.height];
+function zoomAnchor(x,y){
+  const view=board.getBoundingClientRect(),sheet=paper.getBoundingClientRect();
+  const width=board.clientWidth,height=board.clientHeight;
+  return {
+    left:view.left,top:view.top,width,height,base:fittedWidth(width,height),
+    x:(x-sheet.left)/sheet.width,y:(y-sheet.top)/sheet.width,
+  };
 }
-function zoom(to,x=board.clientWidth/2,y=board.getBoundingClientRect().top+board.clientHeight/2,fixed){
-  const a=fixed||anchor(x,y);
-  scale=clamp(to,.6,5);geometry();
-  const r=paper.getBoundingClientRect();
-  board.scrollBy(r.left+r.width*a[0]-x,r.top+r.height*a[1]-y);
+function zoom(to,x,y,fixed){
+  if(x==null||y==null){
+    const view=board.getBoundingClientRect();
+    x=view.left+board.clientWidth/2;y=view.top+board.clientHeight/2;
+  }
+  const frame=fixed||zoomAnchor(x,y),next=clamp(to,.6,5),width=frame.base*next;
+  const margin=Math.max(0,(frame.width-width)/2);
+  if(scale!==next){scale=next;setPaperWidth(width)}
+  board.scrollTo(margin+width*frame.x-(x-frame.left),width*frame.y-(y-frame.top));
   deferPosition();
 }
 function fitWidth(){
@@ -127,7 +143,7 @@ function choose(obj){
   current=obj;publish();
 }
 function deferPosition(){
-  if(!ready||isView)return;
+  if(!ready||isView||pinch)return;
   clearTimeout(scrollTimer);
   scrollTimer=setTimeout(()=>{choose(observed());remember()},130);
 }
@@ -146,12 +162,15 @@ function openAtHash(){
 board.addEventListener('scroll',deferPosition,{passive:true});
 window.addEventListener('resize',()=>{
   if(!ready||!pages.length)return;
+  if(pinch){viewportUpdatePending=true;return}
   const {x,y}=position();geometry();restore(x,y);deferPosition();
 });
 document.addEventListener('wheel',e=>{
   if(!e.ctrlKey&&!e.metaKey)return;
   e.preventDefault();
-  if(ready&&pages.length&&board.contains(e.target))zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY);
+  if(ready&&pages.length&&!pointers.size&&board.contains(e.target)){
+    zoom(scale*Math.exp(-e.deltaY*.008),e.clientX,e.clientY);
+  }
 },{capture:true,passive:false});
 board.addEventListener('wheel',e=>{
   if(!e.ctrlKey&&!e.metaKey&&e.shiftKey&&!e.deltaX&&hasHorizontalRoom()){
@@ -250,7 +269,34 @@ function gesture(){
 function startPinch(){
   if(pointers.size!==2){pinch=null;return}
   const {x,y,dist}=gesture();
-  pinch={scale,dist,anchor:anchor(x,y)};
+  clearTimeout(scrollTimer);
+  pinch={scale,distance:dist,threshold:Math.max(4,dist*.03),zoomDistance:null,anchor:zoomAnchor(x,y)};
+}
+function applyPinch(){
+  if(pinchFrame)cancelAnimationFrame(pinchFrame);
+  pinchFrame=0;
+  if(!pinch||pointers.size!==2)return;
+  const {x,y,dist}=gesture();
+  const delta=dist-pinch.distance;
+  if(pinch.zoomDistance===null&&Math.abs(delta)>pinch.threshold){
+    // A little finger drift during a pan should not change magnification.
+    pinch.zoomDistance=pinch.distance+Math.sign(delta)*pinch.threshold;
+  }
+  const magnification=pinch.zoomDistance===null?pinch.scale:pinch.scale*dist/pinch.zoomDistance;
+  const target=clamp(magnification,.6,5);
+  if(target!==magnification)pinch.zoomDistance=pinch.scale*dist/target;
+  zoom(target,x,y,pinch.anchor);
+}
+function cancelPinch(){
+  if(pinchFrame)cancelAnimationFrame(pinchFrame);
+  pinchFrame=0;
+  pinch=null;
+  if(viewportUpdatePending){
+    viewportUpdatePending=false;
+    const {x,y}=position();
+    fitBrowserViewport();geometry();restore(x,y);
+  }
+  deferPosition();
 }
 function beginPan(id,x,y){
   pan={id,x,y,top:board.scrollTop,left:board.scrollLeft};
@@ -264,13 +310,15 @@ board.addEventListener('pointerdown',e=>{
   if(button&&e.pointerType!=='touch')return;
   if(e.pointerType==='pen'){
     if(active?.type==='touch')finish(true);
-    pointers.clear();pan=pinch=null;
+    pointers.clear();pan=null;cancelPinch();
   }
   if(e.pointerType==='touch'){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.size>=2){
       finish(true);
       pan=null;
+      if(pinchFrame)cancelAnimationFrame(pinchFrame);
+      pinchFrame=0;
       for(const id of pointers.keys())board.setPointerCapture(id);
       startPinch();
       suppressTouchClickUntil=performance.now()+300;
@@ -295,7 +343,8 @@ board.addEventListener('pointermove',e=>{
   if(pointers.has(e.pointerId)){
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pinch&&pointers.size===2){
-      const g=gesture();zoom(pinch.scale*g.dist/pinch.dist,g.x,g.y,pinch.anchor);return;
+      if(!pinchFrame)pinchFrame=requestAnimationFrame(applyPinch);
+      return;
     }
   }
   if(pan?.id===e.pointerId){
@@ -310,10 +359,12 @@ board.addEventListener('pointermove',e=>{
 });
 function endPointer(e){
   if(e.type==='lostpointercapture'&&e.target!==board)return;
+  if(pinchFrame&&pointers.has(e.pointerId))applyPinch();
   const wasTracked=pointers.delete(e.pointerId);
   if(wasTracked&&(pinch||pointers.size>=2)){
     suppressTouchClickUntil=performance.now()+300;
     startPinch();
+    if(!pinch)cancelPinch();
   }
   if(pan?.id===e.pointerId)pan=null;
   if(!pan)board.classList.remove('drag');
@@ -409,7 +460,7 @@ function stopPan(){
   space=false;board.classList.remove('drag');document.body.classList.remove('panning');
 }
 window.addEventListener('keyup',e=>{if(e.key===' ')stopPan()});
-window.addEventListener('blur',()=>{finish();pointers.clear();pan=pinch=null;stopPan();remember()});
+window.addEventListener('blur',()=>{finish();pointers.clear();pan=null;cancelPinch();stopPan();remember()});
 window.addEventListener('beforeprint',()=>{for(const p of pages)p.img.loading='eager'});
 function snapshot(){
   return {type:'page',doc:current.doc,page:current.num,seq,strokes:current.journal.strokes};
